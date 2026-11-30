@@ -8,6 +8,9 @@ import { queryAll } from './DB/mainDB'
 import { broadcastConversationUpdate, isConversationVisible } from './Util/conversationState'
 import { encodeMessage, decodeMessage, bufferToHexString } from './protocol.js'
 import { accountSession, refreshSession } from './auth/session.js'
+import { logout } from './Util/logout.js'
+
+const SESSION_REPLACED_CLOSE_CODE = 4001
 
 // ===== 托盘闪动相关 =====
 let flashInterval = null
@@ -132,7 +135,7 @@ class WebSocketManager {
         socket.onopen = () => { if (socket === this.ws.websocket) this.onOpen() }
         socket.onmessage = event => { if (socket === this.ws.websocket) this.onMessage(event) }
         socket.onerror = () => { if (socket === this.ws.websocket) this.onError() }
-        socket.onclose = () => { if (socket === this.ws.websocket) this.onClose() }
+        socket.onclose = event => { if (socket === this.ws.websocket) this.onClose(event) }
         this.connectTimer = setTimeout(() => {
             if (socket === this.ws.websocket && socket.readyState === WebSocket.CONNECTING) {
                 console.warn('WebSocket 握手超时，重新连接')
@@ -274,7 +277,13 @@ class WebSocketManager {
     }
 
     // 连接通道关闭
-    onClose() {
+    onClose(event) {
+        if (event?.code === SESSION_REPLACED_CLOSE_CODE) {
+            this.disconnect()
+            logout({ revoke: false, reason: '该账号已在同类型的其他设备登录，你已退出登录。' })
+                .catch(error => console.warn('顶号后退出登录失败', error))
+            return
+        }
         console.warn('websocker 关闭')
         this.isConnect = false
         this.setStatus(WebSocket.CLOSED)
@@ -377,14 +386,20 @@ class WebSocketManager {
         const timer = setTimeout(async () => {
             console.log('尝试重连...')
             this.reconnectCount++
+            let refreshed
             try {
-                await refreshSession(snapshot)
+                refreshed = await refreshSession(snapshot)
             } catch {
                 // 刷新接口暂不可用时，仍用当前凭据尝试恢复连接。
             }
             if (this.reconnectTimer !== timer) return
             this.lockReconnect = false
-            if (accountSession.isCurrent(snapshot)) this.connect()
+            if (!accountSession.isCurrent(snapshot)) return
+            if (refreshed === false) {
+                await logout({ revoke: false }).catch(error => console.warn('清理失效会话失败', error))
+                return
+            }
+            this.connect()
         }, delay)
         this.reconnectTimer = timer
     }

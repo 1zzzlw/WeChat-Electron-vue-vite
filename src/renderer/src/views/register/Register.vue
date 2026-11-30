@@ -1,6 +1,6 @@
 <template>
   <div class="register-count">
-    <div class="auth-brand"><b>im</b><span>LUMINA / CONNECT</span></div>
+    <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="register-top">
       <h1 class="title">创建你的账号</h1>
       <p class="auth-subtitle">01 / 验证手机号，开始新的连接。</p>

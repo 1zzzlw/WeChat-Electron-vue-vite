@@ -1,5 +1,5 @@
 import { ipcMain, BrowserWindow } from 'electron'
-import { accountSession, getDeviceId, requestLogin, refreshSession } from '../auth/session.js'
+import { accountSession, requestLogin, refreshSession } from '../auth/session.js'
 import { logout } from '../Util/logout.js'
 
 
@@ -15,7 +15,7 @@ const failure = (error) => ({
 })
 
 ipcMain.handle('account:list', () => accountSession.list())
-ipcMain.handle('account:capabilities', () => ({ canRememberLogin: accountSession.canRemember(), deviceId: getDeviceId() }))
+ipcMain.handle('account:capabilities', () => ({ canRememberLogin: accountSession.canRemember() }))
 ipcMain.handle('account:session', () => accountSession.snapshot())
 ipcMain.handle('account:activate', (_event, snapshot, profile, tokens) => {
   if (!accountSession.isCurrent(snapshot)) throw new Error('本次登录已取消')

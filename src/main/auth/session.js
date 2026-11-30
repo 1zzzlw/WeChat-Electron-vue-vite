@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { safeStorage } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import axios from 'axios'
@@ -12,17 +11,8 @@ const auth = axios.create({ baseURL: getBackendUrl(is.dev), timeout: 30000 })
 let refreshing = null
 let revoking = false
 
-export function getDeviceId() {
-  let id = store.get('deviceId')
-  if (!id) {
-    id = 'desktop_' + randomUUID()
-    store.set('deviceId', id)
-  }
-  return id
-}
-
 export async function requestLogin(path, data, token) {
-  const headers = { 'X-Device-Id': getDeviceId() }
+  const headers = { 'X-Device-Id': 'desktop' }
   if (token) headers.Authorization = token
   const response = await auth.post(path, data, { headers })
   if (response.data?.code !== 1) throw new Error(response.data?.msg || '登录失败，请重试')
@@ -44,7 +34,7 @@ export async function refreshSession(snapshot) {
       const response = await auth.post(
         `/user/refreshToken/${snapshot.userId}`,
         {},
-        { headers: { Authorization: token, 'X-Device-Id': getDeviceId() } }
+        { headers: { Authorization: token, 'X-Device-Id': 'desktop' } }
       )
       if (response.data?.code !== 1) return false
       return accountSession.updateTokens(

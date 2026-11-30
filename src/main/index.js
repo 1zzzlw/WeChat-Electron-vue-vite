@@ -54,7 +54,7 @@ function createMainWindow() {
 
   win.on('ready-to-show', () => {
     win.show()
-    win.setTitle('Lumina · 微光')
+    win.setTitle('Aeon')
 
     const { session } = win.webContents
     session.webRequest.onBeforeSendHeaders((details, callback) => {
@@ -94,7 +94,7 @@ function createTray() {
   ]
   const menu = Menu.buildFromTemplate(template)
   const trayInstance = new Tray(getTrayIcon())
-  trayInstance.setToolTip('Lumina · 微光')
+  trayInstance.setToolTip('Aeon')
   trayInstance.setContextMenu(menu)
   trayInstance.on('click', () => {
     refs.mainWindow?.show()

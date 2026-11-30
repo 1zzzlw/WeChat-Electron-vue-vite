@@ -10,7 +10,7 @@
               fill="currentColor" />
           </svg>
         </div>
-        <h1 class="app-name">Lumina · 微光</h1>
+        <h1 class="app-name">Aeon</h1>
         <p class="app-tagline">不刺眼，但足够温暖。</p>
       </div>
 
@@ -152,7 +152,7 @@
 
     <!-- 版权信息 -->
     <div class="copyright">
-      <p>© 2024 Lumina IM · Developed by 林威</p>
+      <p>© 2024 Aeon · Developed by 林威</p>
     </div>
   </div>
 </template>

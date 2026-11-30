@@ -113,7 +113,7 @@ server.interceptors.request.use(
     config.__accountSession = snapshot
     config.headers.Authorization = snapshot.accessToken || ''
     if (config.url === '/user/register') {
-      config.headers['X-Device-Id'] = (await window.accountApi.capabilities()).deviceId
+      config.headers['X-Device-Id'] = 'desktop'
     }
     return config
   },

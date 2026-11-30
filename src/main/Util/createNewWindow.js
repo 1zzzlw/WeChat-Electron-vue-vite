@@ -105,7 +105,7 @@ function createExtraWindow(windowType, options = {}, loadType = 'vue', data) {
     window.on('ready-to-show', () => {
         clearTimeout(loadTimeout)
         window.show()
-        window.setTitle('Lumina · 微光')
+        window.setTitle('Aeon')
     })
 
     window.on('closed', () => {

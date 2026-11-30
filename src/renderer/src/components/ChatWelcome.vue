@@ -1,7 +1,7 @@
 <template>
   <section class="chat-welcome">
     <div class="welcome-content">
-      <header class="welcome-header"><span class="welcome-brand"><i></i> LUMINA</span></header>
+      <header class="welcome-header"><span class="welcome-brand"><i></i> Aeon</span></header>
       <div class="welcome-hero">
         <div class="welcome-copy">
           <p class="welcome-date">{{ dateLabel }}</p>

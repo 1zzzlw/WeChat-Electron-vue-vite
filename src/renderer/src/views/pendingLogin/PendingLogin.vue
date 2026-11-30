@@ -1,6 +1,6 @@
 <template>
   <div class="pending-login-count">
-    <div class="auth-brand"><b>im</b><span>LUMINA / CONNECT</span></div>
+    <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="pending-login-top">
       <h1 class="title">继续你的对话</h1>
       <p class="auth-subtitle">检测到上次登录账号</p>

@@ -1,4 +1,4 @@
-import { BrowserWindow } from 'electron'
+import { BrowserWindow, dialog } from 'electron'
 import { is } from '@electron-toolkit/utils'
 import { join } from 'path'
 import { store, refs } from '../shared.js'
@@ -8,7 +8,7 @@ import { accountSession, revokeSession } from '../auth/session.js'
 
 let loggingOut = false
 
-export async function logout({ keepCredentials = false, revoke = !keepCredentials } = {}) {
+export async function logout({ keepCredentials = false, revoke = !keepCredentials, reason } = {}) {
     const window = refs.mainWindow
     if (loggingOut || !window || window.isDestroyed()) return
     loggingOut = true
@@ -51,6 +51,10 @@ export async function logout({ keepCredentials = false, revoke = !keepCredential
         await window.webContents.executeJavaScript("localStorage.removeItem('token')")
         window.show()
         window.focus()
+        if (reason) {
+            dialog.showMessageBox(window, { type: 'info', title: '登录状态', message: reason })
+                .catch(error => console.warn('显示退出提示失败', error))
+        }
     } finally {
         loggingOut = false
         if (!window.isDestroyed()) window.show()

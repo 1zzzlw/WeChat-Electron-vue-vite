@@ -1,8 +1,8 @@
 {
   "name": "lumina-agent",
-  "productName": "Lumina",
+  "productName": "Aeon",
   "version": "1.0.0",
-  "description": "Lumina · 微光 — Lumina-Agent 桌面客户端",
+  "description": "Aeon",
   "main": "./out/main/index.js",
   "author": "example.com",
   "homepage": "https://electron-vite.org",

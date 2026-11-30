@@ -17,7 +17,7 @@ app.whenReady().then(async () => {
     const ico = await fs.readFile(icoPath)
     assert.equal(ico.readUInt16LE(4), 9)
     assert.deepEqual(await fs.readFile(path.join(root, 'build/favicon.ico')), ico)
-    const exe = path.join(root, 'dist/lumina/win-unpacked/Lumina.exe')
+    const exe = path.join(root, 'dist/win-unpacked/Aeon.exe')
     // 从 PE 的 RT_ICON 资源读取图标，避免 Windows Shell 图标缓存造成误判。
     const bytes = await fs.readFile(exe)
     const pe = bytes.readUInt32LE(0x3c)
@@ -58,9 +58,9 @@ app.whenReady().then(async () => {
         const expected = ico.subarray(start, start + ico.readUInt32LE(entry + 8))
         assert.ok(icons.some(icon => icon.equals(expected)), 'EXE 图标必须逐字节匹配新 ICO')
     }
-    const output = path.join(root, 'dist/lumina/embedded-icon.png')
+    const output = path.join(root, 'dist/embedded-icon.png')
     await fs.writeFile(output, icons.at(-1))
-    for (const file of ['icon.svg', 'icon.png', 'icon.ico']) assert.ok((await fs.stat(path.join(root, 'dist/lumina/win-unpacked/resources', file))).size > 0)
+    for (const file of ['icon.svg', 'icon.png', 'icon.ico']) assert.ok((await fs.stat(path.join(root, 'dist/win-unpacked/resources', file))).size > 0)
     ipcMain.on('fixture:theme:initial', event => { event.returnValue = 'dark' })
     ipcMain.on('fixture:style:initial', event => { event.returnValue = 'swiss' })
     const main = new BrowserWindow({ show: false, width: 1100, height: 700, icon: icoPath,

@@ -1,9 +1,9 @@
 <template>
   <div class="login-count">
-    <div class="auth-brand"><b>im</b><span>LUMINA / CONNECT</span></div>
+    <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="login-top">
       <h1 class="title">欢迎回来</h1>
-      <p class="auth-subtitle">登录 Lumina，让对话继续。</p>
+      <p class="auth-subtitle">登录 Aeon，让对话继续。</p>
     </div>
     <div class="login-mid">
       <el-form

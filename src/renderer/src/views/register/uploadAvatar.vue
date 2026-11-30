@@ -1,6 +1,6 @@
 <template>
   <div class="uploadAvatar-count">
-    <div class="auth-brand"><b>im</b><span>LUMINA / CONNECT</span></div>
+    <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="register-top">
       <h1 class="title">给对话一张面孔</h1>
       <p class="auth-subtitle">03 / 上传头像，完成注册。</p>

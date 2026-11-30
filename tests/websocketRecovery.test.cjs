@@ -25,6 +25,7 @@ test('WebSocket 弱网恢复', async t => {
         const sockets = []
         const received = []
         const saved = []
+        const logouts = []
         const schedule = (fn, delay, repeat = false) => {
             const id = ++taskId
             tasks.set(id, { fn, at: now + delay, delay: repeat ? delay : 0 })
@@ -69,6 +70,7 @@ test('WebSocket 弱网恢复', async t => {
                 webContents: { send: (...args) => received.push(args) }
             }] } },
             './protocol.js': protocol,
+            './Util/logout.js': { logout: async options => logouts.push(options) },
             './DB/insert': { saveSentMessage: data => saved.push({ ...data }) },
             './DB/mainDB': { queryAll: () => [] },
             './DB/select': { getConversationInfoById: () => [] },
@@ -82,7 +84,7 @@ test('WebSocket 弱网恢复', async t => {
             setInterval: (fn, delay) => schedule(fn, delay, true), clearInterval: id => tasks.delete(id),
             require: name => dependencies[name] ?? {}
         })
-        return { manager: module.exports.default, sockets, received, saved, tick, setToken: value => { token = value } }
+        return { manager: module.exports.default, sockets, received, saved, logouts, tick, setToken: value => { token = value } }
     }
 
     await t.test('同账号手机发出的私聊和群聊消息入库并广播为已发送', () => {
@@ -146,6 +148,18 @@ test('WebSocket 弱网恢复', async t => {
         assert.equal(manager.mobileOnline, true)
         manager.disconnect()
         assert.deepEqual(updates(), [true, false, true, false, true, false])
+    })
+    await t.test('收到顶号关闭码后清理本地会话并停止重连', () => {
+        const { manager, sockets, logouts, tick } = create()
+        manager.connect()
+        sockets[0].open()
+        sockets[0].onclose({ code: 4001 })
+        assert.equal(logouts.length, 1)
+        assert.equal(logouts[0].revoke, false)
+        assert.match(logouts[0].reason, /其他设备登录/)
+        assert.equal(manager.ws.status, 3)
+        tick(180000)
+        assert.equal(sockets.length, 1)
     })
     await t.test('主动退出取消心跳和重连，旧回调无效，重新登录可再次连接', () => {
         const { manager, sockets, tick, setToken } = create()

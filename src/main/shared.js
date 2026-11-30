@@ -11,16 +11,19 @@
 
 import { app, nativeImage } from 'electron'
 import { join } from 'path'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync } from 'node:fs'
 import Store from 'electron-store'
 
 // 改名后继续读取既有账号与聊天记录；显式指定的自定义数据目录不覆盖。
 const defaultUserData = app.getPath('userData')
 const appData = app.getPath('appData')
-const legacyUserData = join(appData, 'zzz-im-web')
-app.setName('Lumina')
-if (existsSync(legacyUserData) && [join(appData, 'Lumina'), join(appData, 'lumina-agent')].includes(defaultUserData)) {
-  app.setPath('userData', legacyUserData)
+const aeonUserData = join(appData, 'Aeon')
+const previousUserData = ['zzz-im-web', 'Lumina', 'lumina-agent'].map(name => join(appData, name))
+app.setName('Aeon')
+if ([aeonUserData, ...previousUserData].includes(defaultUserData)) {
+  const userData = previousUserData.find(path => existsSync(path)) ?? aeonUserData
+  mkdirSync(userData, { recursive: true })
+  app.setPath('userData', userData)
 }
 
 // ─── electron-store 实例（立即创建） ──────────────────────────────────

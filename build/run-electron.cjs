@@ -16,7 +16,7 @@ async function prepareElectron() {
   const icon = path.join(root, 'resources/icon.ico')
   const source = await fs.stat(original)
   const identity = JSON.stringify({
-    brand: 'Lumina-v1',
+    brand: 'Aeon-v1',
     sourceSize: source.size,
     sourceModified: source.mtimeMs,
     icon: createHash('sha256')
@@ -54,13 +54,13 @@ async function prepareElectron() {
       icon,
       '--set-version-string',
       'FileDescription',
-      'Lumina',
+      'Aeon',
       '--set-version-string',
       'ProductName',
-      'Lumina',
+      'Aeon',
       '--set-version-string',
       'InternalName',
-      'Lumina',
+      'Aeon',
       '--set-version-string',
       'OriginalFilename',
       'electron.exe'

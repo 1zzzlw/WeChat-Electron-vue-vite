@@ -1,6 +1,6 @@
 <template>
   <div class="registerUserInfo-count">
-    <div class="auth-brand"><b>im</b><span>LUMINA / CONNECT</span></div>
+    <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="register-top">
       <h1 class="title">完善你的信息</h1>
       <p class="auth-subtitle">02 / 设置密码，保护每一段对话。</p>
