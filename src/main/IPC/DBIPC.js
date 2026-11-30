@@ -129,9 +129,9 @@ safeOn('update:conversation', (_event, condition, data) => {
   if (condition.id) broadcastConversationUpdate(condition.id, data)
 })
 
-safeOn('add:conversation', (_event, conversationPack) => {
+safeHandle('add:conversation', (_event, conversationPack) => {
   console.log('新增会话', conversationPack)
-  addConversation(conversationPack)
+  return addConversation(conversationPack)
 })
 
 safeOn('add:friendRelation', (_event, friendPack) => {

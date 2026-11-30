@@ -147,7 +147,7 @@ const dbApi = {
     return () => ipcRenderer.removeListener('conversation:updated', listener)
   },
   addConversation: (conversationPack) => {
-    ipcRenderer.send('add:conversation', conversationPack)
+    return ipcRenderer.invoke('add:conversation', conversationPack)
   },
   addFriendRelation: (friendPack) => {
     ipcRenderer.send('add:friendRelation', friendPack)

@@ -2,6 +2,7 @@ import request from '@/utils/axios/request'
 
 export const getConversationListApi = () => request.get('/conversation/list')
 
+/** @returns {Promise<{ code: number, msg?: string, data: any[] }>} */
 export const getGroupMemberListApi = (conversationId) =>
   request.get(`/conversation/groupMemberList/${conversationId}`)
 
@@ -65,9 +66,20 @@ export const muteMemberApi = (conversationId, targetUserId, isMute) =>
 export const transferOwnerApi = (conversationId, newOwnerId) =>
   request.post('/conversation/transferOwner', {}, { params: { conversationId, newOwnerId } })
 
-/** 批量邀请成员入群（拉人） */
+/**
+ * 批量邀请成员入群。
+ * @returns {Promise<{ code: number, msg?: string, data: { addedCount: number, avatarTicket: string | null, avatarUrls: (string | null)[] } }>}
+ */
 export const batchInviteMembersApi = (conversationId, userIds) =>
-  request.post('/conversation/batchInvite', userIds, { params: { conversationId } })
+  request.post('/conversation/batchInvite', userIds, { params: { conversationId, prepareAvatar: true } })
+
+/** @returns {Promise<{ code: number, msg?: string, data: string | null }>} */
+export const updateInvitedGroupAvatarApi = (conversationId, avatarTicket, png) => {
+  const form = new FormData()
+  form.append('avatarTicket', avatarTicket)
+  form.append('avatar', new Blob([png], { type: 'image/png' }), 'group-avatar.png')
+  return request.post('/conversation/inviteAvatar', form, { params: { conversationId } })
+}
 
 /**
  * 清除已展示的消息；响应拦截器已解包 HTTP response.data。

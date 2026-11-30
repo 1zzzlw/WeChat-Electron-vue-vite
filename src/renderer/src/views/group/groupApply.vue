@@ -102,16 +102,16 @@ const agreeButton = async () => {
 
     const conversationRes: any = await dealGroupApplyApi(formData)
     if (conversationRes.code === 1) {
-      ElMessage.success('入群成功')
-      // 更新群聊申请状态
-      userApplyStore.updateGroupApplyStatus(application.id as string, 2)
-
-      const conversationPack = conversationRes.data
-
-      // 将群聊会话添加到本地数据库
-      addConversation(conversationPack)
-      // 群会话添加到缓存
+      // 邀请接口返回的是群资料，会话的显示状态由客户端补齐。
+      const conversationPack = { ...conversationRes.data, userId, status: 1 }
+      const saved = await addConversation(conversationPack)
       conversationStore.setConversationMap(conversationPack.id, conversationPack)
+      userApplyStore.updateGroupApplyStatus(application.id as string, 2)
+      if (saved === 1) {
+        ElMessage.success('入群成功')
+      } else {
+        ElMessage.warning('已入群，本地会话保存失败，可从群资料重新打开')
+      }
 
       // 发送自己入群的通知，需要提供部分信息，用于新成员的展示
       const wsGroupMemberPack = {

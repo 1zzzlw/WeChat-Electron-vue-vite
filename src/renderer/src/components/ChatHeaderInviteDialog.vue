@@ -16,7 +16,7 @@
         </div>
         <template #footer>
             <el-button @click="visible = false">取消</el-button>
-            <el-button type="primary" :disabled="selectedInviteUserIds.length === 0" @click="confirmInvite">
+            <el-button type="primary" :disabled="selectedInviteUserIds.length === 0" :loading="inviting" @click="confirmInvite">
                 邀请（{{ selectedInviteUserIds.length }}）
             </el-button>
         </template>
@@ -28,11 +28,14 @@ import { ref, computed, watch } from 'vue';
 import { ElMessage, ElCheckbox, ElButton, ElDialog } from 'element-plus';
 import { friendInfo } from '@/stores/modules/ContactListStore';
 import { groupMemberInfo } from '@/stores/modules/GroupMemberStore';
-import { batchInviteMembersApi, getGroupMemberListApi } from '@/api/Conversation';
-import { getFriendList } from '@/db/dualDB';
+import { batchInviteMembersApi, getGroupMemberListApi, updateInvitedGroupAvatarApi } from '@/api/Conversation';
+import { conversationInfo } from '@/stores/modules/ConversationStore';
+import { getFriendList, updateConversation } from '@/db/dualDB';
 
 const friendStore = friendInfo()
 const groupMemberStore = groupMemberInfo()
+const conversationStore = conversationInfo()
+const inviting = ref(false)
 
 const selectedInviteUserIds = ref<(number | string)[]>([])
 
@@ -85,28 +88,55 @@ watch(() => props.modelValue, async (val) => {
 })
 
 const confirmInvite = async () => {
-    if (selectedInviteUserIds.value.length === 0) return
+    if (inviting.value || selectedInviteUserIds.value.length === 0) return
     const conversationId = props.conversation.id
+    const userId = props.conversation.userId
+    inviting.value = true
     try {
-        await batchInviteMembersApi(conversationId, selectedInviteUserIds.value)
-        ElMessage.success(`已成功邀请 ${selectedInviteUserIds.value.length} 位成员入群`)
+        const result = await batchInviteMembersApi(conversationId, selectedInviteUserIds.value.slice())
+        if (result.code !== 1) throw new Error(result.msg || "邀请成员失败")
+        const { addedCount, avatarTicket, avatarUrls } = result.data
+        if (addedCount > 0) ElMessage.success(`已成功邀请 ${addedCount} 位成员入群`)
+        else ElMessage.info("选中的好友已经在群里")
         visible.value = false
         selectedInviteUserIds.value = []
-        try {
-            const res: any = await getGroupMemberListApi(conversationId)
-            if (res.code === 200 && res.data) {
-                groupMemberStore.groupMemberMap[conversationId] = res.data.map((item: any) => ({
-                    conversationId,
-                    userId: item.userId,
-                    username: item.username,
-                    role: item.role,
-                    avatar: item.avatar,
-                    isMute: item.isMute
-                }))
+
+        const refreshMembers = getGroupMemberListApi(conversationId).then(res => {
+            if (res.code !== 1 || !Array.isArray(res.data)) return
+            groupMemberStore.groupMemberMap[conversationId] = res.data.map((item: any) => ({
+                conversationId,
+                userId: item.userId,
+                username: item.username,
+                role: item.role,
+                avatar: item.avatar,
+                isMute: item.isMute
+            }))
+        }).catch(error => console.warn("刷新群成员失败", error))
+
+        if (avatarTicket) {
+            try {
+                const png = await (window as any).mediaHandleApi.updateGroupAvatar(avatarUrls)
+                const changed = await updateInvitedGroupAvatarApi(conversationId, avatarTicket, png)
+                if (changed.code !== 1) throw new Error(changed.msg || "群头像更新失败")
+                if (changed.data) {
+                    const avatar = changed.data
+                    conversationStore.updateConversationAvatar(conversationId, avatar)
+                    const owner = userId || await (window as any).userInfoApi.storeGetUserInfo("userId")
+                    if (owner) {
+                        await updateConversation({ id: conversationId, userId: owner }, { avatar })
+                            .catch(error => console.warn("同步本地群头像失败", error))
+                    }
+                }
+            } catch (error) {
+                console.warn("更新群头像失败", error)
+                ElMessage.warning("成员已入群，群头像更新失败")
             }
-        } catch { /* 刷新失败不阻塞 */ }
-    } catch (e) {
-        ElMessage.error('邀请成员失败')
+        }
+        await refreshMembers
+    } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : "邀请成员失败")
+    } finally {
+        inviting.value = false
     }
 }
 </script>

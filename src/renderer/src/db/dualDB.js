@@ -114,9 +114,7 @@ const updateConversation = async (condition, data) => {
  * 新增会话数据
  * @param conversationPack -- 会话信息包 
  */
-const addConversation = async (conversationPack) => {
-    await window.dbApi.addConversation(conversationPack)
-}
+const addConversation = (conversationPack) => window.dbApi.addConversation(conversationPack)
 
 /**
  * 插入新的好友列表

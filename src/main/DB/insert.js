@@ -22,7 +22,7 @@ const saveLoadMessage = (messageList) => {
  * @param conversationPack -- 会话信息
  */
 const addConversation = (conversationPack) => {
-    insert('conversation', conversationPack)
+    return insert('conversation', conversationPack)
 }
 
 /**

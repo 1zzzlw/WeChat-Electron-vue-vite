@@ -105,7 +105,7 @@
         <p class="detail-empty" v-if="!memberList.length">暂无成员资料</p>
       </section>
       <footer class="detail-actions">
-        <el-button type="primary" @click="sendMessage">发消息</el-button>
+        <el-button type="primary" :loading="openingChat" @click="sendMessage">发消息</el-button>
       </footer>
     </article>
   </main>
@@ -119,7 +119,7 @@ import { Edit, User, SwitchButton, MoreFilled } from '@element-plus/icons-vue'
 import { conversationInfo } from '@/stores/modules/ConversationStore'
 import { groupMemberInfo } from '@/stores/modules/GroupMemberStore'
 import { groupListInfo } from '@/stores/modules/GroupListStore'
-import { getConversationInfoById, updateConversation } from '@/db/dualDB'
+import { addConversation, getConversationInfoById, updateConversation } from '@/db/dualDB'
 import {
   updateGroupInfoApi,
   GroupNumberExitApi,
@@ -314,29 +314,50 @@ const exitGroup = async () => {
   router.push({ name: 'messageList' })
 }
 
-// 发消息方法
+const openingChat = ref(false)
 const sendMessage = async () => {
+  if (openingChat.value) return
   const conversationId = route.query.conversationId as string
-
-  const conversationInfo = await getConversationInfoById(conversationId)
-  conversationInfo.latestMsgTime =
-    conversationInfo.latestMsgTime !== null
-      ? dayjs(conversationInfo.latestMsgTime).format('HH:mm:ss')
-      : undefined
-  // 将信息添加到会话缓存中
-  conversationStore.setConversationMap(conversationId, { ...conversationInfo, status: 1 })
-  // 修改会话的显示状态为1
-  const condition = {
-    id: conversationId
+  openingChat.value = true
+  try {
+    const local = await getConversationInfoById(conversationId)
+    if (route.query.conversationId !== conversationId) return
+    if (local) {
+      if (local.status !== 1) updateConversation({ id: conversationId }, { status: 1 })
+      conversationStore.setConversationMap(conversationId, {
+        ...local,
+        status: 1,
+        latestMsgTime: local.latestMsgTime ? dayjs(local.latestMsgTime).format('HH:mm:ss') : undefined
+      })
+    } else {
+      // 旧版接受邀请时可能只写入了会话缓存，从缓存恢复本地记录。
+      const cached = conversationStore.getGroupConversationInfo(conversationId)
+      if (cached?.type !== 1 || !currentUserId.value) {
+        ElMessage.warning('群会话尚未同步，请稍后重试')
+        return
+      }
+      const latestMsgTime = cached.latestMsgTime
+      const conversation = {
+        ...cached,
+        userId: currentUserId.value,
+        targetId: conversationId,
+        status: 1,
+        latestMsgTime: latestMsgTime && dayjs(latestMsgTime).isValid() ? latestMsgTime : undefined
+      }
+      if (await addConversation(conversation) !== 1) {
+        ElMessage.error('本地群会话保存失败，请重试')
+        return
+      }
+      conversationStore.setConversationMap(conversationId, { status: 1 })
+    }
+    if (route.query.conversationId === conversationId) {
+      await router.push({ name: 'chat', query: { conversationId } })
+    }
+  } catch {
+    ElMessage.error('打开群聊失败，请重试')
+  } finally {
+    openingChat.value = false
   }
-  const data = {
-    status: 1
-  }
-  updateConversation(condition, data)
-  router.push({
-    name: 'chat',
-    query: { conversationId: conversationId }
-  })
 }
 
 watch(
