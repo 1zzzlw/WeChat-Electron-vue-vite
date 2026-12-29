@@ -22,10 +22,15 @@ import GroupChat from '@/views/chat/GroupChat.vue'
 import { type Conversation, initConversation } from '@/types/conversation'
 import { registerWsHandlers } from '@/handlers/wsHandlers'
 import { registerFileTransferHandlers } from '@/handlers/fileTransferHandlers'
+import { conversationInfo } from '@/stores/modules/ConversationStore'
 
 const userId = ref<string | number>('')
 const avatarUrl = ref('')
-const conversation = ref<Conversation>(initConversation())
+const windowConversation = ref<Conversation>(initConversation())
+const conversationStore = conversationInfo()
+const conversation = computed(() =>
+  conversationStore.conversationMap[windowConversation.value.id] || windowConversation.value
+)
 
 // 根据会话类型动态选择聊天组件
 const chatComponent = computed(() => {
@@ -36,7 +41,12 @@ const chatComponent = computed(() => {
 let removeWindowListener: (() => void) | undefined
 const handleWindowData = (data: { conversation?: Conversation } | null) => {
   if (data?.conversation?.id) {
-    conversation.value = data.conversation
+    const entry = data.conversation
+    // 独立窗口也使用会话缓存，入群后的新头像可立即更新，不需要重新打开窗口。
+    if (!conversationStore.conversationMap[entry.id]) {
+      conversationStore.setConversationMap(entry.id, entry)
+    }
+    windowConversation.value = entry
   }
 }
 

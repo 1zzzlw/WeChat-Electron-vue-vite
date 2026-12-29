@@ -1,15 +1,23 @@
-import { onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { sendApplyApi } from '@/api/Apply'
 import { getFriendIdsApi } from '@/api/Friend'
 import { addConversation, getConversationInfoById } from '@/db/dualDB'
-import type { MomentsItem } from '@/types/moments'
 
-const applyMsg = '来自频道帖子'
+interface ContactActionOptions {
+  applyMsg?: string
+  chatLabel?: string
+  enabled?: () => boolean
+}
 
-export function useMomentAuthorActions() {
+export function useContactActions({
+  applyMsg = '来自频道帖子',
+  chatLabel = '私信',
+  enabled = () => true
+}: ContactActionOptions = {}) {
   const ownUserId = ref('')
   const ready = ref(false)
+  const loadError = ref('')
   const friendIds = ref(new Set<string>())
   const pending = ref(new Set<string>())
   const sent = ref(new Set<string>())
@@ -20,11 +28,13 @@ export function useMomentAuthorActions() {
     if (result.code !== 1 || !Array.isArray(result.data)) {
       throw new Error(result.msg || '好友关系读取失败，请稍后重试')
     }
-    return new Set(result.data)
+    return new Set(result.data.map(String))
   }
 
   async function refreshFriends() {
+    if (!enabled()) return
     const version = ++refreshVersion
+    loadError.value = ''
     try {
       const userId = await (window as any).userInfoApi.storeGetUserInfo('userId')
       if (version !== refreshVersion) return
@@ -34,15 +44,19 @@ export function useMomentAuthorActions() {
       friendIds.value = ids
       ready.value = true
       for (const id of friendIds.value) sent.value.delete(id)
-    } catch {
-      // 下次窗口获得焦点时再刷新，保留已加载的好友状态。
+    } catch (error) {
+      if (version === refreshVersion) {
+        loadError.value = error instanceof Error ? error.message : '好友关系读取失败，请稍后重试'
+      }
     }
   }
 
   onMounted(() => {
-    void refreshFriends()
     window.addEventListener('focus', refreshFriends)
   })
+  watch(enabled, (active) => {
+    if (active) void refreshFriends()
+  }, { immediate: true })
   onUnmounted(() => {
     refreshVersion++
     window.removeEventListener('focus', refreshFriends)
@@ -51,11 +65,11 @@ export function useMomentAuthorActions() {
   function labelFor(authorId: string | number | undefined) {
     const id = String(authorId ?? '')
     if (!ready.value || !/^\d+$/.test(id) || !ownUserId.value || id === ownUserId.value) return ''
-    if (friendIds.value.has(id)) return '私信'
+    if (friendIds.value.has(id)) return chatLabel
     return sent.value.has(id) ? '已申请' : '加好友'
   }
 
-  async function activate(author: Pick<MomentsItem, 'userId' | 'username' | 'avatar'>) {
+  async function activate(author: { userId: string | number; username: string; avatar: string }) {
     const id = String(author.userId)
     const userId = ownUserId.value
     const label = labelFor(id)
@@ -78,9 +92,9 @@ export function useMomentAuthorActions() {
         }
         if (!local) await addConversation(conversation)
         ;(window as any).windowToolApi.createNewWindow('standaloneChat', { conversation })
-        return
+        return 'chat'
       }
-      if (label === '私信') {
+      if (label === chatLabel) {
         ElMessage.info('好友关系已更新')
         return
       }
@@ -99,5 +113,5 @@ export function useMomentAuthorActions() {
     }
   }
 
-  return { ownUserId, labelFor, pending, activate }
+  return { ownUserId, labelFor, pending, activate, loadError, refreshFriends }
 }

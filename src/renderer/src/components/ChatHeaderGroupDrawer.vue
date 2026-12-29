@@ -31,14 +31,14 @@
 
             <div class="group-members">
                 <div class="members-header">
-                    <span class="members-title">群成员（{{ groupList?.length || 0 }}）</span>
+                    <span class="members-title">群成员 <span>{{ allGroupMembers.length }}</span></span>
                     <div class="members-header-actions">
-                        <el-icon class="members-invite" title="邀请成员" @click="$emit('openInvite')">
-                            <Plus />
-                        </el-icon>
-                        <el-icon class="members-more">
-                            <ArrowRight />
-                        </el-icon>
+                        <el-button v-if="allGroupMembers.length > 5" text size="small"
+                            :aria-expanded="showAllMembers" @click="showAllMembers = !showAllMembers">
+                            {{ showAllMembers ? '收起' : '查看全部' }}
+                        </el-button>
+                        <el-button text size="small" :icon="Plus" title="邀请成员" aria-label="邀请成员"
+                            @click="$emit('openInvite')" />
                     </div>
                 </div>
                 <div class="members-list">
@@ -46,13 +46,9 @@
                         <ContextMenu v-if="getMemberMenu(groupMember).length > 0"
                             :menu="getMemberMenu(groupMember)"
                             @select="(item: any) => handleChoice(item, groupMember)">
-                            <GroupMemberItem :member="groupMember" />
+                            <GroupMemberItem :member="groupMember" @profile="selectedMember = groupMember" />
                         </ContextMenu>
-                        <GroupMemberItem v-else :member="groupMember" />
-                    </div>
-                    <div class="member-more-item">
-                        <el-icon><More /></el-icon>
-                        <span>查看更多</span>
+                        <GroupMemberItem v-else :member="groupMember" @profile="selectedMember = groupMember" />
                     </div>
                 </div>
             </div>
@@ -68,6 +64,9 @@
             </div>
 
             <div class="group-actions">
+                <el-button v-if="userInfo?.role === 2" plain @click="openJoinRequests">
+                    <el-icon><User /></el-icon>帖子入群申请
+                </el-button>
                 <a class="action-btn danger" v-if="userInfo?.role === 2" @click="dismissGroup">
                     <el-icon><Delete /></el-icon>
                     <span>解散群聊</span>
@@ -79,23 +78,52 @@
             </div>
         </div>
     </el-drawer>
+    <GroupMemberProfile :member="selectedMember" @close="selectedMember = null" />
+    <el-dialog v-model="showJoinRequests" title="帖子入群申请" class="moment-join-dialog" width="min(480px, 92vw)" append-to-body>
+        <div v-loading="joinRequestsLoading" class="join-request-list">
+            <div v-if="!joinRequestsLoading && !joinRequests.length" class="join-request-empty">暂无待处理申请</div>
+            <div v-for="applicant in joinRequests" :key="applicant.userId" class="join-request-row">
+                <el-avatar class="join-request-avatar" :src="applicant.avatar" :size="40">
+                    {{ (applicant.username || '群友').slice(0, 1) }}
+                </el-avatar>
+                <div class="join-request-person">
+                    <strong :title="applicant.username">{{ applicant.username || '群友' }}</strong>
+                    <span v-if="applicant.requestedAt">{{ dayjs(applicant.requestedAt).format('MM-DD HH:mm') }} 申请加入</span>
+                </div>
+                <div class="join-request-actions">
+                    <el-button size="small" :disabled="!!processingApplicant" @click="decideJoin(applicant.userId, false)">拒绝</el-button>
+                    <el-button size="small" type="primary" :disabled="!!processingApplicant"
+                        :loading="processingApplicant === applicant.userId && approvingApplicant"
+                        @click="decideJoin(applicant.userId, true)">同意</el-button>
+                </div>
+            </div>
+        </div>
+        <template #footer>
+            <el-button :loading="joinRequestsLoading" @click="loadJoinRequests">刷新</el-button>
+        </template>
+    </el-dialog>
 </template>
 
 <script lang="ts" setup>
 import { ref, computed, watch } from 'vue';
-import { Edit, Plus, ArrowRight, More, Bell, Delete, SwitchButton } from '@element-plus/icons-vue';
+import { Edit, Plus, Bell, Delete, SwitchButton, User } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { updateConversationTopStatus, updateConversationMuteStatus, deleteConversationSync } from '@/db/syncDB';
 import { messageInfo } from '@/stores/modules/MessageStore';
 import { groupMemberInfo } from '@/stores/modules/GroupMemberStore';
+import type { GroupMember } from '@/stores/modules/GroupMemberStore'
 import { conversationInfo } from '@/stores/modules/ConversationStore';
 import ContextMenu from '@/components/ContextMenu.vue'
 import GroupMemberItem from '@/components/GroupMemberItem.vue'
+import GroupMemberProfile from '@/components/GroupMemberProfile.vue'
 import { useRouter } from 'vue-router';
 import { createContentJson, createSystemMessagePack } from '@/utils/systemMessageUtil';
 import { getSystemMsgText, SystemMsgSubType } from '@/utils/constants';
 import { Message } from '@/types/message';
 import { GroupNumberExitApi, dissolveGroupApi, kickMemberApi, setAdminApi, muteMemberApi, transferOwnerApi, updateGroupInfoApi } from '@/api/Conversation';
+import { pendingMomentJoinsApi, decideMomentJoinApi, getGroupMemberListApi } from '@/api/Conversation'
+import { updateGroupAvatarAfterJoin } from '@/utils/updateGroupAvatarAfterJoin'
+import dayjs from 'dayjs'
 
 const messageStore = messageInfo()
 const groupMemberStore = groupMemberInfo()
@@ -109,6 +137,91 @@ const userId = ref<string | number>('')
 const props = defineProps({
     conversation: { type: Object, default: () => ({}) },
     modelValue: { type: Boolean, default: false }
+})
+
+const showJoinRequests = ref(false)
+const showAllMembers = ref(false)
+const selectedMember = ref<GroupMember | null>(null)
+const joinRequestsLoading = ref(false)
+const processingApplicant = ref('')
+const approvingApplicant = ref(false)
+const joinRequests = ref<{ userId: string; username: string; avatar?: string; requestedAt?: string }[]>([])
+
+const loadJoinRequests = async () => {
+    if (joinRequestsLoading.value) return
+    joinRequestsLoading.value = true
+    const groupId = props.conversation.id
+    try {
+        const response = await pendingMomentJoinsApi(groupId)
+        if (response.code !== 1) throw new Error(response.msg || '加载入群申请失败')
+        if (props.conversation.id === groupId) joinRequests.value = response.data
+    } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : '加载入群申请失败')
+    } finally {
+        joinRequestsLoading.value = false
+    }
+}
+
+const openJoinRequests = () => {
+    joinRequests.value = []
+    showJoinRequests.value = true
+    void loadJoinRequests()
+}
+
+const decideJoin = async (applicantId: string, approved: boolean) => {
+    if (processingApplicant.value) return
+    const groupId = props.conversation.id
+    processingApplicant.value = applicantId
+    approvingApplicant.value = approved
+    try {
+        const response = await decideMomentJoinApi(groupId, applicantId, approved)
+        if (response.code !== 1) throw new Error(response.msg || '处理申请失败')
+        if (props.conversation.id === groupId) {
+            joinRequests.value = joinRequests.value.filter(item => item.userId !== applicantId)
+        }
+        ElMessage.success(approved ? '已同意入群' : '已拒绝申请')
+        if (approved) {
+            const avatarTicket = response.data?.avatarTicket
+            if (avatarTicket) {
+                await updateGroupAvatarAfterJoin(groupId, userId.value, avatarTicket, response.data?.avatarUrls || [])
+                    .catch(() => ElMessage.warning('成员已入群，群头像更新失败'))
+            }
+            try {
+                const members = await getGroupMemberListApi(groupId)
+                if (members.code !== 1) throw new Error(members.msg || '无法获取最新群成员')
+                groupMemberStore.groupMemberMap[groupId] = members.data.map(member => ({
+                    ...member, conversationId: groupId
+                }))
+                const applicant = members.data.find(member => String(member.userId) === applicantId)
+                if (applicant) {
+                    // 审批成功后复用已有入群通知，在线成员更新群成员缓存。
+                    const receiverIds = members.data.map(member => String(member.userId))
+                        .filter(memberId => memberId !== String(userId.value))
+                    ;(window as any).wsApi.sendMessage(17, 0, {
+                        conversationId: groupId, userId: applicantId, username: applicant.username,
+                        avatar: applicant.avatar, role: applicant.role, receiverIds
+                    })
+                }
+            } catch {
+                ElMessage.warning('入群已同意，群成员列表将在下次打开时刷新')
+            }
+        }
+    } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : '处理入群申请失败')
+    } finally {
+        processingApplicant.value = ''
+        approvingApplicant.value = false
+    }
+}
+
+watch(() => props.conversation.id, () => {
+    showJoinRequests.value = false
+    joinRequests.value = []
+})
+
+watch([() => props.conversation.id, () => props.modelValue], () => {
+    showAllMembers.value = false
+    selectedMember.value = null
 })
 
 const emit = defineEmits(['update:modelValue', 'openInvite'])
@@ -134,16 +247,10 @@ const changeMuteStatus = async (value: string | number | boolean) => {
     catch (error) { ElMessage.error(error instanceof Error ? error.message : '更新免打扰状态失败') }
 }
 
-const groupList = computed(() => {
-    if (props.conversation.type === 1) {
-        return (groupMemberStore.getGroupMemberList(props.conversation.id) || []).sort((a: any, b: any) => {
-            if (a.role === 2) return -1
-            if (b.role === 2) return 1
-            return 0;
-        }).slice(0, 5)
-    }
-    return []
-})
+const allGroupMembers = computed(() => props.conversation.type === 1
+    ? [...(groupMemberStore.getGroupMemberList(props.conversation.id) || [])].sort((a, b) => b.role - a.role)
+    : [])
+const groupList = computed(() => showAllMembers.value ? allGroupMembers.value : allGroupMembers.value.slice(0, 5))
 
 const allGroupMemberIds = computed(() => {
     if (props.conversation.type === 1) {
@@ -372,6 +479,60 @@ watch(() => props.conversation.id, async () => {
 </script>
 
 <style scoped>
+.join-request-list {
+    display: grid;
+    gap: 8px;
+    max-height: 44vh;
+    min-height: 64px;
+    overflow: auto;
+}
+
+.join-request-empty {
+    margin: auto;
+    color: var(--color-text-muted);
+}
+
+.join-request-row {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 10px;
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-1);
+}
+
+.join-request-avatar {
+    flex: none;
+}
+
+.join-request-person {
+    display: grid;
+    min-width: 0;
+    gap: 3px;
+}
+
+.join-request-person strong {
+    overflow: hidden;
+    color: var(--color-text-primary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.join-request-person span {
+    color: var(--color-text-muted);
+    font-size: 11px;
+}
+
+.join-request-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.join-request-actions :deep(.el-button + .el-button) {
+    margin-left: 0;
+}
 .group-drawer-content {
     width: 100%;
     height: 100%;
@@ -481,59 +642,31 @@ watch(() => props.conversation.id, async () => {
     display: flex;
     justify-content: space-between;
     align-items: center;
-    margin-bottom: 15px;
-    padding: 0 5px;
+    gap: 8px;
+    margin-bottom: 8px;
 }
 
 .members-title {
     font-size: 15px;
-    font-weight: 500;
-    color: var(--color-accent);
+    font-weight: 600;
+    color: var(--color-text-primary);
 }
 
-.members-more {
-    color: var(--color-text-accent);
-    font-size: 16px;
-    cursor: pointer;
-    transition: all 0.3s;
-}
-
-.members-more:hover {
-    color: var(--color-accent);
-    text-shadow: none;
+.members-title span {
+    margin-left: 5px;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
 }
 
 .members-list {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
-    gap: 15px 10px;
-    padding: 10px 5px;
+    grid-template-columns: repeat(auto-fill, minmax(56px, 1fr));
+    gap: 4px;
 }
 
-.member-more-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    padding: 8px 4px;
-    border-radius: var(--radius-md);
-    transition: all 0.3s;
-    justify-content: center;
-    color: var(--color-text-accent);
-}
-
-.member-more-item:hover {
-    background: rgba(var(--color-accent-rgb), 0.1);
-}
-
-.member-more-item .el-icon {
-    font-size: 20px;
-    margin-bottom: 4px;
-}
-
-.member-more-item span {
-    font-size: 10px;
+.members-list > div {
+    min-width: 0;
 }
 
 .group-notice {
@@ -651,25 +784,11 @@ watch(() => props.conversation.id, async () => {
 .members-header-actions {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 4px;
 }
 
-.members-invite {
-    color: var(--color-text-accent);
-    font-size: 18px;
-    cursor: pointer;
-    transition: all 0.3s;
-    padding: 4px;
-    border-radius: 50%;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.3);
-}
-
-.members-invite:hover {
-    color: var(--color-accent);
-    border-color: rgba(var(--color-accent-rgb), 0.7);
-    background: rgba(var(--color-accent-rgb), 0.15);
-    text-shadow: none;
-    transform: scale(1.1);
+.members-header-actions .el-button {
+    margin-left: 0;
 }
 
 :deep(.el-switch) {

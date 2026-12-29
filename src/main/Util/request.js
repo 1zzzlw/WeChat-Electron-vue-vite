@@ -25,10 +25,15 @@ server.interceptors.response.use(
 
         config.__retryCount = (config.__retryCount || 0) + 1
         const max = config.__maxRetries ?? 4
+        if (config.__retryCount <= max) {
+            const delay = Math.min(1000, 200 * (2 ** (config.__retryCount - 1))) + Math.floor(Math.random() * 120)
+            await new Promise(r => setTimeout(r, delay))
+        }
+        if (config.signal?.aborted) return Promise.reject(error)
+        const recovered = await config.__recoverBeforeRetry?.()
+        if (config.signal?.aborted) return Promise.reject(error)
+        if (recovered) return recovered
         if (config.__retryCount > max) return Promise.reject(error)
-
-        const delay = Math.min(1000, 200 * (2 ** (config.__retryCount - 1))) + Math.floor(Math.random() * 120)
-        await new Promise(r => setTimeout(r, delay))
         return server.request(config)
     }
 )

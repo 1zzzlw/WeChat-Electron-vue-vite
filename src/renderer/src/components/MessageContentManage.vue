@@ -1,6 +1,6 @@
 <template>
   <div>
-    <component :is="currentComponent" v-bind="currentProps" />
+    <component :is="currentComponent" v-bind="currentProps" @retry-file="emit('retry-file')" />
   </div>
 </template>
 
@@ -13,7 +13,8 @@ import ChatFileView from '@/components/ChatFileView.vue'
 import ChatRedPacketView from '@/components/ChatRedPacketView.vue'
 import type { MessageContentManageProps } from '@/types/message'
 
-const props = defineProps<MessageContentManageProps>()
+const props = defineProps<MessageContentManageProps & { groupFile?: boolean }>()
+const emit = defineEmits<{ 'retry-file': [] }>()
 
 const fileProps = computed(() => ({
   sendStatus: props.sendStatus || 0,
@@ -49,8 +50,10 @@ const currentComponent = computed(() => {
 const currentProps = computed(() => {
   switch (props.msgType) {
     case 4:
-      return { ...fileProps.value, content: props.content }
-    case 2: case 3: case 5:
+      return { ...fileProps.value, messageId: String(props.id), content: props.content }
+    case 5:
+      return { ...fileProps.value, messageId: String(props.id), versionMessageId: props.groupFile && props.id ? String(props.id) : undefined }
+    case 2: case 3:
       return fileProps.value
     case 6:
       return redPacketProps.value

@@ -68,11 +68,11 @@ const props = withDefaults(
     remoteUrl?: string
     localPath?: string
     content?: string
-    fileId?: string
+    messageId?: string
     isUpload?: boolean
     sendStatus?: number
   }>(),
-  { remoteUrl: '', localPath: '', content: '', fileId: '', isUpload: false, sendStatus: 1 }
+  { remoteUrl: '', localPath: '', content: '', messageId: '', isUpload: false, sendStatus: 1 }
 )
 const audio = ref<HTMLAudioElement>()
 const playing = ref(false)
@@ -82,7 +82,7 @@ const remoteFallback = ref(false)
 const position = ref(0)
 const measuredDuration = ref(0)
 const transfers = fileStatusListInfo()
-const upload = computed(() => transfers.getFileUploadUpdateInfo(props.fileId))
+const upload = computed(() => transfers.getFileUploadUpdateInfo(props.messageId))
 const hint = computed(() => Number(props.content.match(/^\[语音\]\s*(\d+(?:\.\d+)?)秒$/)?.[1]) || 0)
 const duration = computed(() => measuredDuration.value || hint.value)
 const source = computed(() => {

@@ -4,13 +4,13 @@ let fixtureStyle = ipcRenderer.sendSync('fixture:style:initial')
 window.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.uiStyle = fixtureStyle }, { once: true })
 ipcRenderer.on('fixture:style:changed', (_event, value) => {
     fixtureStyle = value
-    document.documentElement.dataset.uiStyle = value
+    if (document.documentElement) document.documentElement.dataset.uiStyle = value
 })
 let fixtureTheme = ipcRenderer.sendSync('fixture:theme:initial')
 window.addEventListener('DOMContentLoaded', () => { document.documentElement.dataset.theme = fixtureTheme }, { once: true })
 ipcRenderer.on('fixture:theme:changed', (_event, value) => {
     fixtureTheme = value
-    document.documentElement.dataset.theme = value
+    if (document.documentElement) document.documentElement.dataset.theme = value
 })
 contextBridge.exposeInMainWorld('themeApi', {
     getStyle: () => ipcRenderer.invoke('fixture:style:get'),
@@ -47,17 +47,40 @@ const conversation = { id: 'fixture-chat', userId: 'fixture-user', targetId: 'fi
     latestMsg: '今天的天空很好看', latestMsgTime: '2026-10-26T11:00:00' }
 contextBridge.exposeInMainWorld('userInfoApi', {
     onProfileChanged: () => () => {},
-    storeGetUserInfo: async key => ({ token: 'fixture-only', userId: location.hash.startsWith('#/friendAdd') ? '200' : 'fixture-user', username: '天空', avatar })[key],
+    storeGetUserInfo: async key => ({
+        token: 'fixture-only',
+        userId: location.hash.startsWith('#/friendAdd') || location.search.includes('groupContacts=1') ? '200' : 'fixture-user',
+        username: '天空',
+        avatar
+    })[key],
     storeSetUserInfo: async (key, value) => ipcRenderer.send('fixture:profile:set', key, value)
 })
 contextBridge.exposeInMainWorld('accountApi', {
-    getSession: async () => ({ userId: 'fixture-user', revision: 0, accessToken: 'fixture-only' }),
-    listAccounts: async () => [], capabilities: async () => ({ canRememberLogin: true }),
+    getSession: async () => ({ userId: location.search.includes('remembered=1') ? '' : 'fixture-user', revision: 0, accessToken: 'fixture-only' }),
+    listAccounts: async () => location.search.includes('remembered=1') ? [{
+        userId: 'remembered-account', account: 'remembered', username: '已记住的测试账号', avatar,
+        rememberLogin: true, canQuickLogin: true
+    }] : [],
+    quickLogin: id => ipcRenderer.invoke('fixture:quick-login', id),
+    capabilities: async () => ({ canRememberLogin: true }),
     updateTokens: async () => true, refreshSession: async () => false, expireSession: async () => false
+})
+contextBridge.exposeInMainWorld('mediaHandleApi', {
+    updateGroupAvatar: sources => ipcRenderer.invoke('fixture:join-avatar', sources)
 })
 contextBridge.exposeInMainWorld('windowToolApi', {
     registerGlobalShortcut() {}, windowControls() {}, resizeWindow() {},
-    getPendingData: async () => location.hash.startsWith('#/updateMomentView') ? { id: 'fixture-post', content: '<p>已有动态内容</p>' } : ({ conversation: location.search.includes('group=1') ? { ...conversation, id: 'fixture-group', type: 1, name: '设计讨论组' } : conversation }), sendWindowInfo() {},
+    getPendingData: async () => {
+        if (location.hash.startsWith('#/createMomentView') && location.search.includes('chatDraft=1')) {
+            return { draftText: '群聊里的 <img> 应当保留为文字\n第二行' }
+        }
+        if (location.hash.startsWith('#/updateMomentView')) {
+            return { id: 'fixture-post', content: '<p>已有动态内容</p>' }
+        }
+        if (location.hash.startsWith('#/momentInfoView') && location.search.includes('community=1')) return '11'
+        return { conversation: location.search.includes('group=1') ? { ...conversation, id: 'fixture-group', type: 1, name: '设计讨论组' } : conversation }
+    },
+    sendWindowInfo() {},
     createNewWindow: (type, data) => ipcRenderer.send('fixture:new-window', type, data)
 })
 contextBridge.exposeInMainWorld('wsApi', {
@@ -80,7 +103,11 @@ contextBridge.exposeInMainWorld('uploadFileApi', {
     selectFile: () => ipcRenderer.invoke('fixture:select-file'),
     saveVoiceRecording: recording => ipcRenderer.invoke('fixture:voice-save', recording),
     uploadFile: file => ipcRenderer.invoke('fixture:voice-upload', file),
-    updateUploadProgress() {}, updateUploadStatus: callback => ipcRenderer.on('upload-loadStatus', callback),
+    updateUploadProgress() {},
+    updateUploadStatus: callback => {
+        ipcRenderer.on('upload-loadStatus', callback)
+        return () => ipcRenderer.removeListener('upload-loadStatus', callback)
+    },
     updateDownloadProgress() {}, updateDownloadStatus() {},
 })
 contextBridge.exposeInMainWorld('dbApi', {
@@ -90,12 +117,18 @@ contextBridge.exposeInMainWorld('dbApi', {
     saveSentMessage: message => ipcRenderer.invoke('fixture:voice-persist', message),
     updateMessageInfo: async () => {},
     getImageUrlList: async () => [], getVideoUrlList: async () => [],
-    loadMessage: async (_conversationId, pageInfo) => ({ dataList: pageInfo.anchorMessageId ? historyMessages : [
+    loadMessage: async (_conversationId, pageInfo) => ({ dataList: location.search.includes('community=1') ? [
+        { id: '10', conversationId: 'fixture-group', senderId: 'fixture-user', msgType: 1, content: '答辩讨论原消息', sendStatus: 1 },
+        { id: '12', conversationId: 'fixture-group', senderId: 'fixture-user', msgType: 5, content: '[文件]', fileId: 'file-fixture', fileName: '参考资料.docx', fileSize: 100, remoteUrl: 'http://fixture.test/version-one', sendStatus: 1 }
+    ] : pageInfo.anchorMessageId ? historyMessages : [
         { id: 'fixture-message-1', conversationId: 'fixture-chat', senderId: 'fixture-friend', receiverId: 'fixture-user', msgType: 1, content: '今天的天空很好看，分享给你。', sendTime: '2026-10-26T11:00:00', sendStatus: 1 },
         { id: 'fixture-message-2', conversationId: 'fixture-chat', senderId: 'fixture-user', receiverId: 'fixture-friend', msgType: 1, content: '把这一刻留在对话里 ☁', sendTime: '2026-10-26T11:01:00', sendStatus: 1 }
     ], anchorFound: pageInfo.anchorMessageId === 'history-020', pageTotal: 1, pageNO: 1 }),
     getFriendInfoById: async () => ([{ friendId: 'fixture-friend', username: '晴空', remark: '设计伙伴', account: 'qingkong01', avatar, gender: 1, phone: '13800000000', email: 'friend@example.test', relationStatus: 1 }]),
-    getConversationInfoById: async () => [conversation]
+    getConversationInfoById: async id => id === '200_100' && location.search.includes('groupContacts=1') ? [] : [conversation],
+    addConversation: async () => {},
+    getFavorites: async () => [],
+    addFavorites: async () => {}
 })
 contextBridge.exposeInMainWorld('piniaShareApi', { setStoreInfo() {}, sendStoreInfo() {} })
 contextBridge.exposeInMainWorld('loadApi', {

@@ -1,5 +1,6 @@
 import request from '@/utils/axios/request'
 
+/** @returns {Promise<{code: number, msg?: string, data: import('@/types/conversation').Conversation[]}>} */
 export const getConversationListApi = () => request.get('/conversation/list')
 
 /** @returns {Promise<{ code: number, msg?: string, data: any[] }>} */
@@ -96,3 +97,19 @@ export const clearUnreadApi = (conversationId, maxMessageId = undefined) =>
  */
 export const markUnreadApi = (conversationId) =>
   request.put(`/conversation/markUnread/${conversationId}`)
+
+/** @returns {Promise<{code: number, msg?: string, data: {id: string, name: string, avatar?: string}[]}>} */
+export const linkableGroupsApi = () => request.get('/conversation/linkableGroups')
+
+/** @returns {Promise<{code: number, msg?: string, data: {groupId: string, status: string}}>} */
+export const momentJoinStateApi = (momentId) => request.get(`/conversation/moment/${momentId}/join`)
+
+/** @returns {Promise<{code: number, msg?: string, data: {groupId: string, status: string}}>} */
+export const requestMomentGroupJoinApi = (momentId) => request.post(`/conversation/moment/${momentId}/join`)
+
+/** @returns {Promise<{code: number, msg?: string, data: {userId: string, username: string, avatar?: string, requestedAt?: string}[]}>} */
+export const pendingMomentJoinsApi = (groupId) => request.get(`/conversation/${groupId}/momentJoinRequests`)
+
+/** @returns {Promise<{code: number, msg?: string, data?: {addedCount: number, avatarTicket: string | null, avatarUrls: (string | null)[]}}>} */
+export const decideMomentJoinApi = (groupId, applicantId, approved) =>
+  request.post(`/conversation/${groupId}/momentJoinRequests/${applicantId}`, {}, { params: { approved } })

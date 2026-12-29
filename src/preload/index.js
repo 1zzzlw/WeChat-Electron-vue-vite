@@ -218,6 +218,7 @@ const uploadFileApi = {
   },
   updateUploadStatus: (callback) => {
     ipcRenderer.on('upload-loadStatus', callback)
+    return () => ipcRenderer.removeListener('upload-loadStatus', callback)
   },
   updateFileUploadPauseStatus: (file, isPause) => {
     ipcRenderer.send('update-pauseStatus', file, isPause)

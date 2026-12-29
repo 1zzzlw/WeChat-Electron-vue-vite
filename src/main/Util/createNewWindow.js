@@ -49,7 +49,7 @@ function createExtraWindow(windowType, options = {}, loadType = 'vue', data) {
     const existing = getWindow(windowType)
     if (existing) {
         // 动态相关窗口复用时传入新目标，由页面处理切换与未保存的编辑。
-        if (data != undefined && ['userMoments', 'momentInfoView', 'updateMomentView'].includes(windowType)) {
+        if (data != undefined && ['userMoments', 'momentInfoView', 'updateMomentView', 'createMomentView', 'standaloneChat'].includes(windowType)) {
             pendingWindowData.set(windowType, data)
             existing.webContents.send('newWindowInfo', data)
         }

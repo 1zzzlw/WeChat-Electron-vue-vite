@@ -30,6 +30,7 @@
                     <div class="header-title">修改动态</div>
                 </div>
                 <div class="header-actions">
+                    <MomentLinkedGroupPicker :model-value="linkedGroupId" @update:model-value="changeLinkedGroup" />
                     <el-button class="save-btn" type="primary" @click="saveContent" :loading="saving" :disabled="!postId">保存修改</el-button>
                 </div>
             </div>
@@ -120,8 +121,9 @@ import StarterKit from '@tiptap/starter-kit'
 import { EditorContent, useEditor } from '@tiptap/vue-3'
 import { ElMessage } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { updateMomentApi, uploadImageApi } from '@/api/Moments'
+import { momentDetail, updateMomentApi, uploadImageApi } from '@/api/Moments'
 import WindowControls from '@/components/WindowControls.vue'
+import MomentLinkedGroupPicker from '@/components/MomentLinkedGroupPicker.vue'
 import emitter from '@/utils/mitt'
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -135,6 +137,13 @@ const activeHeadingIndex = ref(-1)
 const lineStyles = ref<{ top: number, lineHeight: number }[]>([])
 const currentLine = ref(1)
 const saving = ref(false)
+const linkedGroupId = ref('')
+let linkedGroupChanged = false
+
+const changeLinkedGroup = (value: string) => {
+    linkedGroupId.value = value
+    linkedGroupChanged = true
+}
 
 // 帖子原始数据（从窗口数据中获取）
 const postId = ref<string>('')
@@ -238,11 +247,20 @@ onMounted(async () => {
 
     const applyPost = (data: any) => {
         if (disposed || !data?.id || String(data.id) === postId.value) return
-        if (saving.value || (postId.value && editor.value?.getHTML() !== loadedContent)) {
+        if (saving.value || (postId.value && (editor.value?.getHTML() !== loadedContent || linkedGroupChanged))) {
             ElMessage.warning('请先保存或关闭当前正在编辑的动态，再编辑另一条')
             return
         }
         postId.value = String(data.id)
+        linkedGroupId.value = data.linkedGroup?.id || ''
+        linkedGroupChanged = false
+        const id = postId.value
+        // 帖子列表的数据可能不带群信息，详情返回前保留用户自己的修改。
+        void momentDetail(id).then(result => {
+            if (!disposed && postId.value === id && !linkedGroupChanged && result.code === 1) {
+                linkedGroupId.value = result.data?.linkedGroup?.id || ''
+            }
+        }).catch(() => {})
         editor.value?.commands.setContent(data.content || '')
         loadedContent = editor.value?.getHTML() || ''
         activeHeadingIndex.value = -1
@@ -398,7 +416,10 @@ const saveContent = async () => {
         const content = editor.value.getHTML()
 
         // 调用更新 API
-        const result = await updateMomentApi({ id: postId.value, content })
+        const result = await updateMomentApi({
+            id: postId.value, content,
+            ...(linkedGroupChanged ? { linkedGroupId: linkedGroupId.value } : {})
+        })
         if (result.code !== 1) throw new Error(result.msg || '修改失败')
 
         // 释放临时 URL

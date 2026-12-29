@@ -99,7 +99,7 @@ const transferFile = async (state, onProgress) => {
                 onProgress({
                     downloadProgress: state.totalSize > 0
                         ? Math.min(99, Math.floor(state.downloadedSize / state.totalSize * 100)) : 0,
-                    downloadSpeed: (receivedBytes / Math.max((now - startTime) / 1000, 0.1) / 1024 / 1024).toFixed(2)
+                    downloadSpeed: receivedBytes / Math.max((now - startTime) / 1000, 0.1) / 1024 / 1024
                 })
             }
         }

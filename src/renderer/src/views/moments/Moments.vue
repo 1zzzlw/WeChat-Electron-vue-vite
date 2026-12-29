@@ -1,51 +1,26 @@
 <template>
   <div class="moments-count">
-    <!-- 头部标题栏 -->
-    <div class="moments-header">
-      <div class="header-title">世界频道</div>
-    </div>
+    <header class="moments-header">
+      <h1>世界频道</h1>
+    </header>
 
     <div class="moments-toolbar">
-      <!-- 左侧：我的帖子 -->
-      <div class="toolbar-left">
-        <button class="my-posts-btn" @click="goMyPosts" title="我的帖子">我的帖子</button>
-      </div>
+      <form class="search-group" role="search" @submit.prevent="handleSearch">
+        <el-input v-model="searchKeyword" placeholder="搜索帖子内容" aria-label="搜索帖子内容"
+          spellcheck="false" clearable @clear="handleSearch">
+          <template #prefix><el-icon><Search /></el-icon></template>
+        </el-input>
+        <button class="search-submit" type="submit">搜索</button>
+      </form>
 
-      <!-- 搜索框 -->
-      <div class="toolbar-center">
-        <div class="search-box">
-          <form class="search-group" @submit.prevent="handleSearch">
-            <el-input v-model="searchKeyword" placeholder="搜索帖子内容" aria-label="搜索帖子内容"
-              spellcheck="false" clearable @clear="handleSearch">
-              <template #prefix>
-                <el-icon>
-                  <Search />
-                </el-icon>
-              </template>
-              <template #append>
-                <el-button native-type="submit">搜索</el-button>
-              </template>
-            </el-input>
-          </form>
-        </div>
-      </div>
-
-      <!-- 选择器 -->
-      <div class="toolbar-right">
-        <el-select v-model="label" @change="changeSortWay" placeholder="最热" style="width: 120px"
-          popper-class="moments-select-popper">
+      <div class="toolbar-actions">
+        <el-select v-model="label" @change="changeSortWay" aria-label="帖子排序"
+          class="sort-select" popper-class="moments-select-popper">
           <el-option label="最新" value="1" />
           <el-option label="最热" value="0" />
         </el-select>
+        <button class="my-posts-btn" type="button" @click="goMyPosts">我的帖子</button>
       </div>
-    </div>
-
-    <!-- TODO 暂时不需要这个标签，因为比较麻烦，后期再添加 -->
-    <div class="tag-bar">
-      <!-- <div class="tag-item" :class="{ active: activeTag === tag.id }" v-for="tag in hotTags" :key="tag.id"
-        @click="handleTagClick(tag.id)">
-        # {{ tag.name }}
-      </div> -->
     </div>
 
     <!-- 帖子列表 -->
@@ -63,7 +38,10 @@
             <!-- 用户信息头部 -->
             <div class="post-header">
               <div class="user-info" @click="openUserMoments(post.userId, post)">
-                <img :src="post.avatar" alt="头像" class="user-avatar" loading="lazy" />
+                <img v-if="post.avatar" :src="post.avatar" alt="" class="user-avatar" loading="lazy" />
+                <span v-else class="user-avatar" aria-hidden="true">
+                  {{ (post.username || '用户').slice(0, 1) }}
+                </span>
                 <div class="user-details">
                   <div class="username">{{ post.username }}</div>
                   <div class="post-time">{{ formatMomentsTime(post.publishTime) }}</div>
@@ -151,24 +129,22 @@ import { formatMomentsTime } from '@/utils/utils'
 import { useMomentsImageLazy } from '@/composables/useMomentsImageLazy'
 import { openUserMoments } from '@/utils/momentWindows'
 import MomentRewardDialog from '@/components/MomentRewardDialog.vue'
-import { useMomentAuthorActions } from '@/composables/useMomentAuthorActions'
+import { useContactActions } from '@/composables/useContactActions'
 import { useMomentLikes } from '@/composables/useMomentLikes'
 
 const searchKeyword = ref('')
 const activeKeyword = ref('')
-const activeTag = ref('all')
 const label = ref('0')
 const pageDTO = ref({
   page: 0,
   pageSize: 20
 })
 const postList = ref<MomentsItem[]>([])
-const hotTags = ref([])
 
 // 打赏弹窗状态
 const rewardDialogVisible = ref(false)
 const rewardPostId = ref<string | number | null>(null)
-const { ownUserId, labelFor, pending: pendingAuthors, activate: activateAuthor } = useMomentAuthorActions()
+const { ownUserId, labelFor, pending: pendingAuthors, activate: activateAuthor } = useContactActions()
 const { liking, toggleLike } = useMomentLikes()
 
 const loadMoreRef = ref<HTMLElement>()
@@ -178,6 +154,7 @@ const loading = ref(false)
 const noMore = ref(false)
 const loadError = ref('')
 const MAX_POSTS = 150
+const LOAD_MORE_MARGIN = 160
 let masonry: Masonry | null = null
 let observer: IntersectionObserver | null = null
 let resizeObserver: ResizeObserver | null = null
@@ -211,7 +188,7 @@ function scheduleLayout() {
     }
     if (listChanged) imageLazy.observeAll()
     if (instant) updateMotion()
-    // 排序或短页面加载后重新检查末尾，避免哨兵始终可见时停止翻页。
+    // 布局完成后再观察末尾，避免首次渲染时误判到底，也支持短页面继续翻页。
     if (observer && loadMoreRef.value) { observer.unobserve(loadMoreRef.value); observer.observe(loadMoreRef.value) }
   })
 }
@@ -285,12 +262,6 @@ const goMyPosts = () => {
   openUserMoments()
 }
 
-// 标签点击事件
-const handleTagClick = (tagId: string) => {
-  activeTag.value = tagId
-  // TODO: 实现标签筛选逻辑
-}
-
 const openInfo = (id: string | number) => {
   (window as any).windowToolApi.createNewWindow('momentInfoView', id)
 }
@@ -310,14 +281,17 @@ onMounted(async () => {
     horizontalOrder: true, transitionDuration: motion.matches ? 0 : '0.22s', resize: false, initLayout: false
   })
   imageLazy.initObserver()
-  const viewport = postListRef.value.closest('.el-scrollbar__wrap')
+  const viewport = postListRef.value.closest<HTMLElement>('.el-scrollbar__wrap')
   observer = new IntersectionObserver(entries => {
-    if (!loadError.value && entries.some(entry => entry.isIntersecting)) void fetchPosts(false)
-  }, { root: viewport, rootMargin: '160px 0px' })
+    const sentinel = loadMoreRef.value
+    if (loadError.value || !viewport?.clientHeight || !sentinel || !entries.at(-1)?.isIntersecting) return
+    // 瀑布流重排时队列可能还留有旧的探测结果，再用当前滚动位置确认。
+    if (sentinel.getBoundingClientRect().top <= viewport.getBoundingClientRect().bottom + LOAD_MORE_MARGIN) {
+      void fetchPosts(false)
+    }
+  }, { root: viewport, rootMargin: `${LOAD_MORE_MARGIN}px 0px` })
   await fetchPosts(true)
   if (disposed) return
-  await nextTick()
-  if (loadMoreRef.value) observer.observe(loadMoreRef.value)
   let previousWidth = viewport?.clientWidth
   resizeObserver = new ResizeObserver(() => {
     const width = viewport?.clientWidth
@@ -345,242 +319,104 @@ onUnmounted(() => {
 
 <style scoped>
 .moments-header {
-  height: 40px;
   display: flex;
   align-items: center;
-  padding: 0 20px;
-  background: var(--color-bg-deep);
-  border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
+  padding: 14px clamp(16px, 3vw, 32px) 4px;
   -webkit-app-region: drag;
 }
 
-.header-title {
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--color-accent);
-  text-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
+.moments-header h1 {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: 21px;
+  font-weight: 650;
 }
 
 .moments-toolbar {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
   justify-content: space-between;
-  padding: 12px 20px;
-  background: rgba(var(--color-surface-rgb), 0.4);
-  border-bottom: 1px solid var(--color-border-subtle);
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-}
-
-.toolbar-left,
-.toolbar-right {
-  flex: 1;
-  display: flex;
-}
-
-.my-posts-btn {
-  display: flex;
   align-items: center;
-  padding: 6px 16px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(var(--color-accent-rgb), 0.3);
-  background: rgba(var(--color-accent-rgb), 0.1);
-  color: var(--color-accent);
-  font-size: 13px;
-  cursor: pointer;
-  transition: all 0.25s ease;
-  white-space: nowrap;
-}
-
-.my-posts-btn:hover {
-  background: rgba(var(--color-accent-rgb), 0.2);
-  border-color: rgba(var(--color-accent-rgb), 0.5);
-  box-shadow: 0 0 12px rgba(var(--color-accent-rgb), 0.2);
-  transform: translateY(-1px);
-}
-
-.toolbar-right {
-  justify-content: flex-end;
-}
-
-.toolbar-center {
-  flex: 2;
-  display: flex;
-  justify-content: center;
-}
-
-/* 搜索框样式 */
-.search-box {
-  width: 100%;
-  max-width: 500px;
+  gap: 10px 20px;
+  padding: 12px clamp(16px, 3vw, 32px) 16px;
+  border-bottom: 1px solid var(--color-border-subtle);
+  -webkit-app-region: no-drag;
 }
 
 .search-group {
   display: flex;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-.search-group:hover {
-  transform: translateY(-1px);
-}
-
-:deep(.search-box .el-input__wrapper) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  border: 1px solid var(--color-border-subtle) !important;
-  border-right: none !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
-  border-radius: var(--radius-md) 0 0 8px;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-:deep(.search-box .el-input__wrapper:hover) {
-  border-color: rgba(var(--color-accent-rgb), 0.5) !important;
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-:deep(.search-box .el-input__wrapper.is-focus) {
-  border-color: var(--color-accent) !important;
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  box-shadow:
-    0 0 15px rgba(var(--color-accent-rgb), 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-:deep(.search-box .el-input__inner) {
-  color: var(--color-text-primary);
-  font-size: 14px;
-}
-
-:deep(.search-box .el-input__inner::placeholder) {
-  color: var(--color-text-muted);
-}
-
-:deep(.search-box .el-input__prefix) {
-  color: var(--color-text-muted);
-}
-
-:deep(.search-box .el-input-group__append) {
-  background: transparent;
-  border: none;
-  padding: 0;
-  box-shadow: none !important;
-}
-
-:deep(.search-box .el-button) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  border: 1px solid var(--color-border-subtle) !important;
-  border-left: none;
-  border-radius: 0 8px 8px 0;
-  color: var(--color-text-primary) !important;
-  font-size: 14px;
-  padding: 0 25px;
-  height: 40px;
-  margin: 0;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-  outline: none !important;
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
-}
-
-:deep(.search-box .el-button:hover) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  color: var(--color-text-primary);
-  border-color: rgba(var(--color-accent-rgb), 0.5) !important;
-  box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-:deep(.search-box .el-button:active) {
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1) !important;
-}
-
-/* 选择器样式优化 */
-:deep(.toolbar-right .el-select) {
-  --el-select-border-color-hover: rgba(var(--color-accent-rgb), 0.5);
-  --el-select-input-focus-border-color: var(--color-accent);
-}
-
-:deep(.toolbar-right .el-select .el-select__wrapper) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  border: 1px solid var(--color-border-subtle) !important;
-  border-radius: var(--radius-md);
-  box-shadow:
-    0 4px 12px rgba(0, 0, 0, 0.15),
-    inset 0 1px 0 rgba(255, 255, 255, 0.2) !important;
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-:deep(.toolbar-right .el-select .el-select__wrapper:hover) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  border-color: rgba(var(--color-accent-rgb), 0.5) !important;
-  transform: translateY(-1px);
-  box-shadow:
-    0 6px 16px rgba(0, 0, 0, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-:deep(.toolbar-right .el-select .el-select__wrapper.is-focus) {
-  background: rgba(var(--color-surface-rgb), 0.4) !important;
-  border-color: var(--color-accent) !important;
-  box-shadow:
-    0 0 15px rgba(var(--color-accent-rgb), 0.3),
-    inset 0 1px 0 rgba(255, 255, 255, 0.3) !important;
-}
-
-:deep(.toolbar-right .el-select .el-select__placeholder) {
-  color: var(--color-text-muted) !important;
-}
-
-:deep(.toolbar-right .el-select .el-select__selected-item) {
-  color: var(--color-text-primary) !important;
-}
-
-:deep(.toolbar-right .el-select .el-select__caret) {
-  color: var(--color-text-muted) !important;
-}
-
-.tag-bar {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-  padding: 10px 0;
-  width: 100%;
-}
-
-.tag-item {
-  display: inline-flex;
+  flex: 1 1 260px;
   align-items: center;
-  justify-content: center;
-  padding: 6px 16px;
-  border-radius: 20px;
-  font-size: 13px;
-  color: #000000;
+  min-width: 0;
+  max-width: 520px;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+}
+
+.search-group:focus-within {
+  border-color: var(--color-text-accent);
+}
+
+.search-group :deep(.el-input__wrapper) {
+  min-height: 32px;
   background: transparent;
-  border: 1px solid rgba(0, 0, 0, 0.15);
+  /* 搜索表单已经提供边界和焦点状态，覆盖全局输入框描边。 */
+  border: 0 !important;
+}
+
+.search-group :deep(.el-input__inner) {
+  color: var(--color-text-primary);
+}
+
+.search-group :deep(.el-input__prefix),
+.search-group :deep(.el-input__inner::placeholder) {
+  color: var(--color-text-muted);
+}
+
+.search-submit,
+.my-posts-btn {
+  flex: none;
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-1);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
   cursor: pointer;
-  transition: all 0.3s ease;
-  user-select: none;
-  flex-shrink: 0;
 }
 
-.tag-item:hover {
-  background: rgba(0, 0, 0, 0.05);
-  border-color: rgba(0, 0, 0, 0.3);
-  transform: translateY(-1px);
-}
-
-.tag-item.active {
-  background: rgba(0, 0, 0, 0.1);
-  border-color: rgba(0, 0, 0, 0.5);
+.search-submit {
+  border-color: transparent;
+  background: var(--color-accent-soft);
+  color: var(--color-text-accent);
   font-weight: 600;
+}
+
+.search-submit:hover,
+.my-posts-btn:hover {
+  border-color: var(--color-text-accent);
+}
+
+.search-submit:focus-visible,
+.my-posts-btn:focus-visible {
+  outline: 1px solid var(--color-text-accent);
+  outline-offset: 2px;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sort-select {
+  width: 86px;
 }
 
 .moments-count {
@@ -597,9 +433,15 @@ onUnmounted(() => {
 
 .moments-content {
   flex: 1;
+  min-height: 0;
   overflow: hidden;
   width: 100%;
   height: 100%;
+}
+
+.moments-content :deep(.el-scrollbar__wrap) {
+  /* 瀑布流定位前，页尾会短暂出现在顶部。由列表管理滚动位置，避免浏览器跟着页尾跳转。 */
+  overflow-anchor: none;
 }
 
 .load-more-trigger {
@@ -717,17 +559,16 @@ onUnmounted(() => {
 }
 
 .user-avatar {
+  display: grid;
   width: 42px;
   height: 42px;
+  place-items: center;
+  border: 1px solid var(--color-border-subtle);
   border-radius: 50%;
-  border: 1.5px solid rgba(var(--color-accent-rgb), 0.2);
+  background: var(--color-accent-soft);
+  color: var(--color-text-accent);
   flex-shrink: 0;
-  transition: all 0.3s ease;
-}
-
-.user-avatar:hover {
-  border-color: rgba(var(--color-accent-rgb), 0.6);
-  transform: rotate(15deg);
+  object-fit: cover;
 }
 
 .user-details {

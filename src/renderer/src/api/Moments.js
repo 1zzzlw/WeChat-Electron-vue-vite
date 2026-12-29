@@ -58,3 +58,7 @@ export const updateMomentApi = (data) => request.put('/moments/update', data)
 
 /** @returns {Promise<{code: number, msg?: string}>} */
 export const rewardApi = (momentId, amount) => request.post('/moments/reward', null, { params: { momentId, amount } })
+
+/** @returns {Promise<{code: number, msg?: string}>} */
+export const acceptMomentCommentApi = (momentId, commentId) =>
+  request.put(`/moments/${momentId}/acceptedComment`, {}, { params: { commentId } })

@@ -16,6 +16,7 @@ const errors = []
 const sent = []
 const saved = []
 const rest = []
+const statuses = []
 let voiceFile
 let failUpload = false
 
@@ -31,6 +32,7 @@ app.whenReady().then(async () => {
     ipcMain.handle('fixture:theme:get', () => theme)
     ipcMain.handle('fixture:theme:set', (_event, value) => { theme = value; nativeTheme.themeSource = value; return value })
     ipcMain.handle('fixture:voice-save', async (_event, recording) => {
+        if (failUpload) return voiceFile
         voiceFile = await saveVoiceRecording(recording, path.join(output, 'voice'))
         return voiceFile
     })
@@ -38,10 +40,11 @@ app.whenReady().then(async () => {
     ipcMain.handle('fixture:voice-upload', (event, file) => {
         assert.equal(file.fileType, 4)
         // 故意先完成上传，再返回元信息及 REST 响应，验证短录音竞态。
-        event.sender.send('upload-loadStatus', { fileId: file.fileId, status: failUpload ? 2 : 1 })
+        event.sender.send('upload-loadStatus', { fileId: file.fileId, messageId: file.messageId, status: failUpload ? 2 : 1 })
         return { minioFilePath: 'fixture/voice.webm', chunkCount: 1 }
     })
     ipcMain.on('fixture:voice-ws', (event, type, message) => {
+        if (type !== 1 && type !== 3) return
         sent.push({ type, message })
         event.sender.send('fixture:voice-frame', 16, { status: 0, tempId: message.id, messageId: message.id })
     })
@@ -52,6 +55,7 @@ app.whenReady().then(async () => {
     win.webContents.on('console-message', event => { if (event.level === 'error') errors.push(event.message) })
     win.webContents.session.setPermissionRequestHandler((_contents, _permission, callback) => callback(true))
     await win.webContents.session.protocol.handle('http', async request => {
+        const url = new URL(request.url)
         if (request.url.startsWith('http://voice.fixture/')) {
             return new Response(await fs.readFile(voiceFile.localPath), { headers: { 'Content-Type': 'audio/webm' } })
         }
@@ -61,6 +65,9 @@ app.whenReady().then(async () => {
             rest.push(message)
             await delay(80)
             return new Response(JSON.stringify({ code: 1, data: { ...message, remoteUrl: 'http://voice.fixture/audio.webm' } }), { headers: { 'Content-Type': 'application/json' } })
+        }
+        if (url.pathname === '/message/updateFileSendStatus') {
+            statuses.push([url.searchParams.get('messageId'), url.searchParams.get('sendStatus')])
         }
         return new Response(JSON.stringify({ code: 1, data: [] }), { headers: { 'Content-Type': 'application/json' } })
     })
@@ -92,7 +99,7 @@ app.whenReady().then(async () => {
     await js('document.querySelector(".voice-preview .audio-toggle").click()')
     await capture('voice-preview-light.png')
     await js(`const send = document.querySelector('.voice-panel .el-button--primary'); send.click(); send.click()`)
-    await wait('!document.querySelector(".voice-panel") && !!document.querySelector(".chat-audio.is-mine")')
+    await wait('!document.querySelector(".voice-panel, .send-load") && !!document.querySelector(".chat-audio.is-mine")')
     assert.equal(rest.length, 1)
     assert.equal(sent.length, 1)
     assert.equal(rest[0].id, sent[0].message.id)
@@ -148,6 +155,11 @@ app.whenReady().then(async () => {
     await wait('!!document.querySelector(".send-failed") && !document.querySelector(".voice-panel")')
     assert.equal(sent.length, 1)
     assert.equal(rest.length, 2)
+    assert.equal(rest[0].fileId, rest[1].fileId)
+    assert.notEqual(rest[0].id, rest[1].id)
+    for (let attempt = 0; statuses.length < 2 && attempt < 40; attempt++) await delay(25)
+    assert.deepEqual(statuses, [[rest[0].id, '1'], [rest[1].id, '2']])
+    assert.equal(await js('document.querySelectorAll(".send-failed").length'), 1)
     assert.equal(await js('document.querySelectorAll(".send-load").length'), 0)
     await js('navigator.mediaDevices.getUserMedia = () => Promise.reject(new DOMException("denied", "NotAllowedError")); document.querySelector(\'button[title="发送语音"]\').click()')
     await wait('document.body.innerText.includes("麦克风权限未开启")')

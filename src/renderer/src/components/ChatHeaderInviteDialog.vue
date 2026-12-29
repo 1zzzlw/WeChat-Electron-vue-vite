@@ -28,13 +28,12 @@ import { ref, computed, watch } from 'vue';
 import { ElMessage, ElCheckbox, ElButton, ElDialog } from 'element-plus';
 import { friendInfo } from '@/stores/modules/ContactListStore';
 import { groupMemberInfo } from '@/stores/modules/GroupMemberStore';
-import { batchInviteMembersApi, getGroupMemberListApi, updateInvitedGroupAvatarApi } from '@/api/Conversation';
-import { conversationInfo } from '@/stores/modules/ConversationStore';
-import { getFriendList, updateConversation } from '@/db/dualDB';
+import { batchInviteMembersApi, getGroupMemberListApi } from '@/api/Conversation';
+import { getFriendList } from '@/db/dualDB';
+import { updateGroupAvatarAfterJoin } from '@/utils/updateGroupAvatarAfterJoin'
 
 const friendStore = friendInfo()
 const groupMemberStore = groupMemberInfo()
-const conversationStore = conversationInfo()
 const inviting = ref(false)
 
 const selectedInviteUserIds = ref<(number | string)[]>([])
@@ -115,18 +114,7 @@ const confirmInvite = async () => {
 
         if (avatarTicket) {
             try {
-                const png = await (window as any).mediaHandleApi.updateGroupAvatar(avatarUrls)
-                const changed = await updateInvitedGroupAvatarApi(conversationId, avatarTicket, png)
-                if (changed.code !== 1) throw new Error(changed.msg || "群头像更新失败")
-                if (changed.data) {
-                    const avatar = changed.data
-                    conversationStore.updateConversationAvatar(conversationId, avatar)
-                    const owner = userId || await (window as any).userInfoApi.storeGetUserInfo("userId")
-                    if (owner) {
-                        await updateConversation({ id: conversationId, userId: owner }, { avatar })
-                            .catch(error => console.warn("同步本地群头像失败", error))
-                    }
-                }
+                await updateGroupAvatarAfterJoin(conversationId, userId, avatarTicket, avatarUrls)
             } catch (error) {
                 console.warn("更新群头像失败", error)
                 ElMessage.warning("成员已入群，群头像更新失败")

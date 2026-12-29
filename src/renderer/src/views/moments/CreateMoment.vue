@@ -30,7 +30,8 @@
                     <div class="header-title">发布动态</div>
                 </div>
                 <div class="header-actions">
-                    <el-button class="publish-btn" type="primary" @click="saveContent">发布</el-button>
+                    <MomentLinkedGroupPicker v-model="linkedGroupId" />
+                    <el-button class="publish-btn" type="primary" @click="saveContent" :loading="publishing">发布</el-button>
                 </div>
             </div>
 
@@ -122,6 +123,7 @@ import { ElMessage } from 'element-plus'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { publishApi, uploadImageApi } from '@/api/Moments'
 import WindowControls from '@/components/WindowControls.vue'
+import MomentLinkedGroupPicker from '@/components/MomentLinkedGroupPicker.vue'
 import emitter from '@/utils/mitt';
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -134,6 +136,37 @@ const lineNumbersRef = ref<HTMLElement | null>(null)
 const activeHeadingIndex = ref(-1)
 const lineStyles = ref<{ top: number, lineHeight: number }[]>([])
 const currentLine = ref(1)
+const linkedGroupId = ref('')
+const publishing = ref(false)
+let removeDraftListener: (() => void) | undefined
+let disposed = false
+
+const loadChatDraft = (data?: { draftText?: string }) => {
+    if (disposed || typeof data?.draftText !== 'string' || !data.draftText.trim() || !editor.value) return
+    if (publishing.value || !editor.value.isEmpty) {
+        ElMessage.warning('请先发布或关闭当前草稿，再整理另一条消息')
+        return
+    }
+    // 用编辑器的文本节点带入消息，聊天中的 HTML 字符会作为文字展示。
+    editor.value.commands.setContent({
+        type: 'doc',
+        content: data.draftText.split(/\r?\n/).map(text => ({
+            type: 'paragraph',
+            content: text ? [{ type: 'text', text }] : []
+        }))
+    })
+}
+
+onMounted(async () => {
+    const api = (window as any).windowToolApi
+    let receivedDraft = false
+    removeDraftListener = api?.sendWindowInfo?.((_event: unknown, data: { draftText?: string }) => {
+        receivedDraft = true
+        loadChatDraft(data)
+    })
+    const pending = await api?.getPendingData?.()
+    if (!receivedDraft) loadChatDraft(pending)
+})
 
 // 实时更新行号高度 - 采用绝对坐标定位法
 const updateLineStyles = () => {
@@ -290,6 +323,8 @@ const scrollToHeading = (index: number) => {
 }
 
 onBeforeUnmount(() => {
+    disposed = true
+    removeDraftListener?.()
     editor.value?.destroy()
     if (resizeObserver) {
         resizeObserver.disconnect()
@@ -362,33 +397,39 @@ const replaceTempUrl = (tempUrl: string, realUrl: string) => {
 }
 
 const saveContent = async () => {
+    if (publishing.value) return
     if (!editor.value || editor.value.isEmpty) {
         ElMessage.warning('内容不能为空')
         return
     }
 
-    const urlList = await saveImage()
+    publishing.value = true
+    try {
+        const urlList = await saveImage()
 
-    urlList.forEach((url: string, index: number) => {
-        const tempUrl = pendingImages.value[index].tempUrl
-        replaceTempUrl(tempUrl, url)
-        // 释放 blob URL 以回收内存
-        URL.revokeObjectURL(tempUrl)
-    })
+        urlList.forEach((url: string, index: number) => {
+            const tempUrl = pendingImages.value[index].tempUrl
+            replaceTempUrl(tempUrl, url)
+            URL.revokeObjectURL(tempUrl)
+        })
+        // 发帖失败可以重试，已经替换为远程地址的图片可直接沿用。
+        pendingImages.value = []
 
-    const data = {
-        content: editor.value.getHTML()
+        const result = await publishApi({
+            content: editor.value.getHTML(),
+            ...(linkedGroupId.value ? { linkedGroupId: linkedGroupId.value } : {})
+        })
+        if (result.code !== 1) throw new Error(result.msg || '发布失败')
+
+        ElMessage.success('发布成功')
+        setTimeout(() => {
+            emitter.emit('moments:updated')
+            ;(window as any).windowToolApi.windowControls('createMomentView', 'closeWindow')
+        }, 1000)
+    } catch (error) {
+        publishing.value = false
+        ElMessage.error(error instanceof Error ? error.message : '发布失败')
     }
-    const result = await publishApi(data)
-    if (result.code !== 1) throw new Error(result.msg || '发布失败')
-
-    ElMessage.success('发布成功')
-
-    setTimeout(() => {
-        emitter.emit('moments:updated');
-
-        (window as any).windowToolApi.windowControls('createMomentView', 'closeWindow')
-    }, 1000)
 }
 </script>
 

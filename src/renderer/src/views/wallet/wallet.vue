@@ -111,8 +111,14 @@
                             </div>
                             <div class="bi-info">
                                 <span class="bi-name">{{ r.typeDesc }}</span>
-                                <span class="bi-remark" v-if="r.remark">{{ r.remark }}</span>
-                                <span class="bi-time">{{ formatTime(r.createTime) }}</span>
+                                <span class="bi-remark" v-if="r.remark" :title="r.remark">{{ r.remark }}</span>
+                                <div class="bi-meta">
+                                    <span class="bi-time">{{ formatTime(r.createTime) }}</span>
+                                    <button v-if="(r.type === 3 || r.type === 4) && r.businessId" type="button"
+                                        class="bill-post-link" @click="openMomentDetail(String(r.businessId))">
+                                        查看原帖 <el-icon><ArrowRight /></el-icon>
+                                    </button>
+                                </div>
                             </div>
                             <div class="bi-right">
                                 <span class="bi-amount" :class="r.amount >= 0 ? 'income' : 'expense'">
@@ -204,8 +210,9 @@
 <script lang="ts" setup>
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage } from 'element-plus'
-import { View, Hide, Plus, CreditCard, Upload, Download, Refresh, Star, Present, Document } from '@element-plus/icons-vue'
+import { View, Hide, Plus, CreditCard, Upload, Download, Refresh, Star, Present, Document, ArrowRight } from '@element-plus/icons-vue'
 import { getWalletInfoApi, rechargeApi, withdrawApi, getWalletRecordsApi } from '@/api/Wallet'
+import { openMomentDetail } from '@/utils/momentWindows'
 import dayjs from 'dayjs'
 
 const showBalance = ref(true)
@@ -426,6 +433,25 @@ onMounted(() => {
 .bi-name { color: var(--color-text-primary); font-size: 13px; font-weight: 600; }
 .bi-remark { overflow: hidden; color: var(--color-text-secondary); font-size: 11px; white-space: nowrap; text-overflow: ellipsis; }
 .bi-time { color: var(--color-text-muted); font-size: 10px; }
+.bi-meta { display: flex; flex-wrap: wrap; align-items: center; column-gap: 10px; row-gap: 4px; }
+.bill-post-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 7px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
+    font: inherit;
+    font-size: 11px;
+    white-space: nowrap;
+    cursor: pointer;
+}
+.bill-post-link:hover, .bill-post-link:focus-visible {
+    border-color: var(--color-border-primary);
+    color: var(--color-text-primary);
+}
 .bi-right { display: flex; flex-shrink: 0; flex-direction: column; align-items: flex-end; gap: 4px; }
 .bi-amount { font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .bi-amount.income { color: var(--color-success); }

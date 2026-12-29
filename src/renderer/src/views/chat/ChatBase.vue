@@ -22,6 +22,8 @@
                 { label: '收藏' },
                 { label: '撤回' },
                 { label: '引用' },
+                { label: '查看回复' },
+                ...(message.msgType === 1 && message.sendStatus === 1 ? [{ label: '整理成动态' }] : []),
                 { divider: true },
                 { label: '删除' },
               ]"
@@ -32,7 +34,8 @@
                   </div>
                   <div> {{ message.content }} </div>
                 </div>
-                <MessageContentManage v-else v-bind="message" :isUpload="true" />
+                <MessageContentManage v-else v-bind="message" :isUpload="true" :group-file="conversation.type === 1"
+                  @retry-file="retryFile(message)" />
                 <div v-if="message.sendStatus === 0 && mediaUploadLabel(message)" class="media-upload-status">
                   {{ mediaUploadLabel(message) }}
                 </div>
@@ -62,6 +65,7 @@
                   { divider: true },
                   { label: '收藏' },
                   { label: '引用' },
+                  { label: '查看回复' },
                   { divider: true },
                   { label: '删除' },
                 ]"
@@ -72,7 +76,7 @@
                     </div>
                     <div> {{ message.content }} </div>
                   </div>
-                  <MessageContentManage v-else v-bind="message" :isUpload="false" />
+                  <MessageContentManage v-else v-bind="message" :isUpload="false" :group-file="conversation.type === 1" />
                 </ContextMenu>
               </div>
             </div>
@@ -122,6 +126,34 @@
 
   <!-- 发红包对话框 -->
   <SendRedPacket v-model:visible="showRedPacketDialog" @send="handleSendRedPacket" />
+  <el-dialog v-model="showReplies" title="消息回复" class="message-replies-dialog" width="min(540px, 92vw)" append-to-body>
+    <div class="reply-source">
+      <span>原消息</span>
+      <p class="reply-origin">{{ replyOrigin }}</p>
+    </div>
+    <div v-loading="repliesLoading" class="thread-reply-list">
+      <el-alert v-if="repliesError" :title="repliesError" type="error" :closable="false" />
+      <p v-else-if="!repliesLoading && !replies.length" class="thread-empty">还没有人引用这条消息。</p>
+      <div v-for="reply in replies" :key="reply.id" class="thread-reply">
+        <el-avatar :size="34" :src="String(reply.senderId) === String(userId) ? avatarUrl : getAvatarForSender(reply.senderId)">
+          {{ getReplyAuthor(reply.senderId).slice(0, 1) }}
+        </el-avatar>
+        <div class="thread-reply-body">
+          <div class="thread-reply-meta">
+            <strong>{{ getReplyAuthor(reply.senderId) }}</strong>
+            <time v-if="reply.sendTime">{{ dayjs(reply.sendTime).format('MM-DD HH:mm') }}</time>
+          </div>
+          <div v-if="reply.msgType === 1" class="reply-origin">{{ reply.content }}</div>
+          <MessageContentManage v-else v-bind="reply" :isUpload="String(reply.senderId) === String(userId)" />
+        </div>
+      </div>
+    </div>
+    <template v-if="moreReplies || repliesError" #footer>
+      <el-button size="small" :loading="repliesLoading" @click="loadReplies">
+        {{ repliesError ? '重新加载' : '查看更多回复' }}
+      </el-button>
+    </template>
+  </el-dialog>
 
 </template>
 
@@ -129,7 +161,7 @@
 import { computed, nextTick, ref, watch, onUnmounted, toRaw } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import emojis from '@/emoji/emoji'
-import { sendMessageApi, recallMessageApi } from '@/api/Message'
+import { sendMessageApi, recallMessageApi, messageRepliesApi } from '@/api/Message'
 import { saveFavoriteApi } from '@/api/Favorites'
 import { messageInfo } from '@/stores/modules/MessageStore'
 import dayjs from 'dayjs'
@@ -199,7 +231,7 @@ const friendInfoStore = friendInfo()
 // 媒体上传期间只展示上传进度；完成后才显示 WS 等待确认图标。
 const mediaUploadLabel = (message: Message) => {
   if (![2, 3].includes(message.msgType) || !message.fileId) return ''
-  const upload = fileStatusListInfoStore.getFileUploadUpdateInfo(message.fileId)
+  const upload = fileStatusListInfoStore.getFileUploadUpdateInfo(String(message.id))
   if (upload?.uploadStatus !== statusMap.uploading.value) return ''
   if (upload.pause) return '上传已暂停'
   const progress = Math.min(100, Math.max(0, Math.round(upload.uploadProgress || 0)))
@@ -379,25 +411,66 @@ const captureBtn = async () => {
   }
 }
 
+const trackFileUpload = (message: Message, fileId: string) => {
+  const messageId = String(message.id)
+  // 预存完成前保留独立的待发送项，秒传回调可能比 REST 更早到达。
+  messageStore.addFileMessage(messageId, { ...message, remoteUrl: null })
+  const fileStatusInfo: FileUploadStatusInfo = {
+    fileId, chunkCount: 0, uploadStatus: statusMap.uploading.value,
+    uploadProgress: 0, uploadSpeed: 0, pause: false
+  }
+  fileStatusListInfoStore.addFileUploadUpdateInfo(messageId, fileStatusInfo)
+  return fileStatusListInfoStore.getFileUploadUpdateInfo(messageId)
+}
+
 // 录音、附件复用同一文件消息流程；先登记消息，防止小文件上传回调先到。
 const sendFile = async (file: FileBaseInfo, convId: string, receiverId: string | number, receiverIds: string[]) => {
   const messagePack = createMessagePack(receiverId, convId, file.fileType, file.content, file)
   messagePack.receiverIds = receiverIds
-  messageStore.addFileMessage(file.fileId, messagePack)
-  const fileStatusInfo: FileUploadStatusInfo = {
-    fileId: file.fileId, chunkCount: 0, uploadStatus: statusMap.uploading.value,
-    uploadProgress: 0, uploadSpeed: 0, pause: false
-  }
-  fileStatusListInfoStore.addFileUploadUpdateInfo(file.fileId, fileStatusInfo)
+  const messageId = String(messagePack.id)
+  const fileStatusInfo = trackFileUpload(messagePack, file.fileId)
   try {
-    const { minioFilePath, chunkCount } = await (window as any).uploadFileApi.uploadFile(toRaw(file))
+    const { minioFilePath, chunkCount } = await (window as any).uploadFileApi.uploadFile({ ...toRaw(file), messageId })
     messagePack.remotePath = minioFilePath
     fileStatusInfo.chunkCount = chunkCount
     await sendApi(messagePack)
   } catch (error) {
-    messageStore.removeFileMessage(file.fileId)
-    fileStatusListInfoStore.updateFileUploadStatus(file.fileId, statusMap.fail.value, 0)
+    messageStore.removeFileMessage(messageId)
+    fileStatusListInfoStore.updateFileUploadStatus(messageId, statusMap.fail.value, 0)
     throw error
+  }
+}
+
+const retryFile = async (message: Message) => {
+  const messageId = String(message.id)
+  const { conversationId, fileId, fileName, fileSize, localPath, remotePath, remoteUrl } = message
+  if (message.sendStatus !== 2 || messageStore.getFileMessage(messageId) ||
+    !fileId || !localPath || !remotePath || !remoteUrl || !canSendTo(message.receiverId)) return
+
+  const isGroup = props.conversation.type === 1
+  const fileStatusInfo = trackFileUpload(message, fileId)
+  message.sendStatus = 0
+  try {
+    await updateMessage({ id: messageId }, { sendStatus: 0 })
+    if (isGroup) await getGroupMemberList(conversationId)
+    const pending = messageStore.getFileMessage(messageId)
+    if (!pending) return
+    pending.receiverIds = isGroup ? (groupMemberStore.groupMemberMap[conversationId] ?? [])
+      .map(member => String(member.userId)).filter(id => id !== String(props.userId)) : []
+    // 同一条消息继续使用原来的文件路径和上传任务 ID。
+    const result = await (window as any).uploadFileApi.uploadFile({
+      fileId, fileName, fileSize, localPath, fileType: message.msgType, messageId, resume: true
+    })
+    if (result.minioFilePath !== remotePath) throw new Error('续传文件的地址已变化，请重新发送')
+    fileStatusInfo.chunkCount = result.chunkCount
+    messageStore.addFileUrl(messageId, remoteUrl, remotePath)
+    void sendUploadedFileIfReady(messageId)
+  } catch (error) {
+    messageStore.removeFileMessage(messageId)
+    fileStatusListInfoStore.updateFileUploadStatus(messageId, statusMap.fail.value, 0)
+    messageStore.markMessageFailed(messageId, '无法续传文件')
+    message.sendStatus = 2
+    ElMessage.error(error instanceof Error ? error.message : '无法续传文件')
   }
 }
 
@@ -448,10 +521,14 @@ const sendMessage = async () => {
 
   //  处理文件消息
   if (fileInfoList.value.length > 0) {
-    for (const file of fileInfoList.value) {
-      await sendFile(file, convId, receiverId, receiverIds as string[])
+    const files = fileInfoList.value.splice(0)
+    for (const file of files) {
+      try {
+        await sendFile(file, convId, receiverId, receiverIds as string[])
+      } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : '文件发送失败')
+      }
     }
-    fileInfoList.value.length = 0
     quoteMessage.value = null
   }
 
@@ -476,8 +553,10 @@ const sendApi = (messagePack: Message) => {
   return sendMessageApi(metadata).then(async (res) => {
     if (res.data) {
       const message = res.data
+      const remoteUrl = message.remoteUrl
+      if (typeof remoteUrl !== 'string' || !remoteUrl) throw new Error('文件消息缺少下载地址')
 
-      messagePack.remoteUrl = message.remoteUrl
+      messagePack.remoteUrl = remoteUrl
       messageStore.addMessageMap(messagePack.conversationId, messagePack)
 
       // 文件消息立即持久化到本地数据库，防止切换路由后上传组件消失
@@ -488,13 +567,6 @@ const sendApi = (messagePack: Message) => {
         latestMsgTime: dayjs(messagePack.sendTime).format('HH:mm:ss')
       })
 
-      if (message.msgType === 1) {
-        message.sendStatus = 1
-      } else {
-        message.sendStatus = 0
-        messageStore.addFileUrl(message.fileId, message.remoteUrl)
-      }
-
       const condition = { id: messagePack.conversationId }
       const data = {
         latestMsg: messagePack.content,
@@ -504,7 +576,8 @@ const sendApi = (messagePack: Message) => {
 
       await nextTick()
       scrollToBottom()
-      sendUploadedFileIfReady(messagePack.fileId)
+      messageStore.addFileUrl(String(messagePack.id), remoteUrl, messagePack.remotePath)
+      void sendUploadedFileIfReady(String(messagePack.id))
     } else {
       throw new Error('文件消息未保存，请重试')
     }
@@ -586,8 +659,65 @@ function createMessagePack(receiverId: string | number, convId: string, msgType:
 }
 
 // 右键菜单
+const showReplies = ref(false)
+const getReplyAuthor = (senderId: string | number) =>
+  String(senderId) === String(props.userId) ? '我' : getNameForSender(senderId) || '群成员'
+const replies = ref<Message[]>([])
+const repliesLoading = ref(false)
+const repliesError = ref('')
+const moreReplies = ref(false)
+const replyOrigin = ref('')
+let replyRootId = ''
+let replyRequestVersion = 0
+
+const loadReplies = async () => {
+  const version = ++replyRequestVersion
+  repliesLoading.value = true
+  repliesError.value = ''
+  try {
+    // 引用关系由服务器分页查询，能覆盖本机还没加载到的历史消息。
+    const cursor = replies.value.at(-1)?.id
+    const response = await messageRepliesApi(replyRootId, cursor)
+    if (version !== replyRequestVersion) return
+    if (response.code !== 1) throw new Error(response.msg || '无法加载回复')
+    replies.value.push(...response.data)
+    moreReplies.value = response.data.length === 50
+  } catch (error) {
+    if (version === replyRequestVersion) repliesError.value = error instanceof Error ? error.message : '无法加载回复'
+  } finally {
+    if (version === replyRequestVersion) repliesLoading.value = false
+  }
+}
+
+watch(() => props.conversation.id, () => {
+  showReplies.value = false
+  replyRequestVersion++
+})
+
 const handleChoice = async (item: any, messageId: string, messageContent: string, msgType: number, remoteUrl: any, fileName: any) => {
   switch (item.label) {
+    case '查看回复': {
+      const root = messageArr.value.find(message => String(message.id) === String(messageId))
+      if (!root || root.sendStatus !== 1) {
+        ElMessage.info('消息发送成功后可以查看回复')
+        break
+      }
+      replyRootId = String(messageId)
+      replyOrigin.value = msgType === 1 ? messageContent : getMessageSnapshot(root)
+      replies.value = []
+      moreReplies.value = false
+      showReplies.value = true
+      void loadReplies()
+      break
+    }
+    case '整理成动态': {
+      const message = messageArr.value.find(entry => String(entry.id) === String(messageId))
+      // 只把本人选中的文字交给编辑器，公开发布仍由用户确认。
+      if (message?.msgType === 1 && String(message.senderId) === String(props.userId)) {
+        ;(window as any).windowToolApi.createNewWindow('createMomentView', { draftText: message.content })
+      }
+      break
+    }
     case '复制': {
       (window as any).chatToolApi.copyFile(messageContent, remoteUrl, msgType, fileName)
       break
@@ -752,8 +882,7 @@ async function loadMessage(newConversationId: any, anchorMessageId?: string) {
   return result.anchorFound
 }
 
-const getGroupMemberList = async () => {
-  const convId = effectiveConvId.value
+const getGroupMemberList = async (convId = effectiveConvId.value) => {
   if (!convId) return
 
   groupMemberStore.initGroupMemberMap(convId)
@@ -878,6 +1007,71 @@ defineExpose({
 </script>
 
 <style scoped>
+.reply-origin {
+  margin: 0;
+  color: var(--color-text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.reply-source {
+  display: grid;
+  gap: 4px;
+  max-height: 126px;
+  overflow: auto;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-left: 3px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-1);
+}
+
+.reply-source > span,
+.thread-reply-meta time,
+.thread-empty {
+  color: var(--color-text-muted);
+  font-size: 12px;
+}
+
+.thread-reply-list {
+  min-height: 64px;
+  max-height: min(45vh, 360px);
+  overflow: auto;
+}
+
+.thread-empty {
+  text-align: center;
+}
+
+.thread-reply {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 0;
+}
+
+.thread-reply + .thread-reply {
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.thread-reply-body {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  align-content: start;
+}
+
+.thread-reply-meta {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0 8px;
+}
+
+.thread-reply-meta strong {
+  color: var(--color-text-primary);
+  font-size: 12px;
+}
 .chat-count {
   width: 100%;
   height: 100%;

@@ -47,6 +47,19 @@
                 <div class="post-content-wrapper">
                     <div class="post-text-wrapper" v-html="momentInfo?.content"></div>
                 </div>
+                <div v-if="momentInfo?.linkedGroup" class="post-content-wrapper">
+                    <section class="linked-group-card" aria-label="帖子交流群">
+                        <el-avatar class="linked-group-avatar" shape="square" :size="44" :src="momentInfo.linkedGroup.avatar">
+                            {{ momentInfo.linkedGroup.name.slice(0, 1) }}
+                        </el-avatar>
+                        <div class="linked-group-info">
+                            <span class="linked-group-label">{{ joinState === 'pending' ? '等待群主审批' : '交流群' }}</span>
+                            <strong :title="momentInfo.linkedGroup.name">{{ momentInfo.linkedGroup.name }}</strong>
+                        </div>
+                        <el-button size="small" type="primary" plain :loading="joinBusy"
+                            @click="activateLinkedGroup">{{ joinLabel }}</el-button>
+                    </section>
+                </div>
 
                 <!-- 互动操作区 -->
                 <div class="interaction-area">
@@ -94,6 +107,20 @@
 
                 <!-- 评论区 -->
                 <div class="comments-section">
+                    <section v-if="momentInfo?.acceptedComment" class="accepted-answer" aria-label="已采纳的回答">
+                        <div class="accepted-answer-header">
+                            <div class="accepted-answer-meta">
+                                <strong class="accepted-answer-label">
+                                    <el-icon aria-hidden="true"><CircleCheck /></el-icon>
+                                    已采纳的回答
+                                </strong>
+                                <span class="accepted-answer-author">{{ momentInfo.acceptedComment.username }}</span>
+                            </div>
+                            <el-button v-if="isPostOwner" class="accepted-answer-action" size="small" plain
+                                :loading="accepting" @click="changeAcceptedComment()">取消采纳</el-button>
+                        </div>
+                        <p class="accepted-answer-text">{{ momentInfo.acceptedComment.content }}</p>
+                    </section>
                     <div class="comments-header">
                         <span class="comments-title">评论 ({{ momentInfo?.commentCount }})</span>
                     </div>
@@ -119,6 +146,9 @@
                                             </el-icon>
                                             <span>回复</span>
                                         </div>
+                                        <el-button v-if="isPostOwner && String(comment.id) !== String(momentInfo?.acceptedComment?.id)"
+                                            link type="primary" :disabled="accepting"
+                                            @click="changeAcceptedComment(String(comment.id))">采纳</el-button>
                                     </div>
                                 </div>
                                 <!-- 回复列表 -->
@@ -128,6 +158,9 @@
                                         <span class="reply-to" v-if="reply.replyToUsername"> 回复 {{ reply.replyToUsername
                                         }}</span>
                                         <span class="reply-text">: {{ reply.content }}</span>
+                                        <el-button v-if="isPostOwner && String(reply.id) !== String(momentInfo?.acceptedComment?.id)"
+                                            link type="primary" :disabled="accepting"
+                                            @click="changeAcceptedComment(String(reply.id))">采纳</el-button>
                                     </div>
                                     <div class="load-more-replies" v-if="hasMoreReplies(comment.id)"
                                         @click="handleLoadMoreReplies(comment.id)">
@@ -166,15 +199,17 @@
 </template>
 
 <script lang="ts" setup>
-import { ChatLineRound, Coin, Expand, Fold } from '@element-plus/icons-vue'
+import { ChatLineRound, CircleCheck, Coin, Expand, Fold } from '@element-plus/icons-vue'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import WindowControls from '@/components/WindowControls.vue'
 import MomentRewardDialog from '@/components/MomentRewardDialog.vue'
-import { momentDetail, publishComment, comments, commentReplies, publishCommentReply, likeComment } from '@/api/Moments'
+import { momentDetail, publishComment, comments, commentReplies, publishCommentReply, likeComment, acceptMomentCommentApi } from '@/api/Moments'
+import { getConversationListApi, momentJoinStateApi, requestMomentGroupJoinApi } from '@/api/Conversation'
+import { addConversation, getConversationInfoById } from '@/db/dualDB'
 import { MomentsItem } from '@/types/moments'
 import { ElMessage } from 'element-plus'
 import { formatMomentsTime } from '@/utils/utils'
-import { useMomentAuthorActions } from '@/composables/useMomentAuthorActions'
+import { useContactActions } from '@/composables/useContactActions'
 import { useMomentLikes } from '@/composables/useMomentLikes'
 
 const isSidebarCollapsed = ref(false)
@@ -184,8 +219,74 @@ const userAvatar = ref()
 const momentInfo = ref<MomentsItem>()
 const commentContent = ref('')
 const rewardVisible = ref(false)
-const { ownUserId, labelFor, pending: pendingAuthors, activate: activateAuthor } = useMomentAuthorActions()
+const { ownUserId, labelFor, pending: pendingAuthors, activate: activateAuthor } = useContactActions()
 const { liking, toggleLike } = useMomentLikes()
+const accepting = ref(false)
+const isPostOwner = computed(() => !!momentInfo.value && String(momentInfo.value.userId) === ownUserId.value)
+const joinState = ref('')
+const joinBusy = ref(false)
+const joinLabel = computed(() => {
+    if (joinState.value === 'member') return '进入群聊'
+    if (joinState.value === 'pending') return '刷新申请状态'
+    if (joinState.value === 'rejected') return '重新申请'
+    return '申请入群'
+})
+
+const changeAcceptedComment = async (commentId?: string) => {
+    const post = momentInfo.value
+    if (!post || accepting.value) return
+    accepting.value = true
+    try {
+        const response = await acceptMomentCommentApi(post.id, commentId)
+        if (response.code !== 1) throw new Error(response.msg || '更新采纳状态失败')
+        const detail = await momentDetail(post.id)
+        if (detail.code !== 1) throw new Error(detail.msg || '刷新动态失败')
+        if (momentInfo.value === post) post.acceptedComment = detail.data?.acceptedComment
+    } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : '更新采纳状态失败')
+    } finally {
+        accepting.value = false
+    }
+}
+
+const activateLinkedGroup = async () => {
+    const post = momentInfo.value
+    const groupId = post?.linkedGroup?.id
+    if (!post || !groupId || joinBusy.value) return
+    joinBusy.value = true
+    try {
+        const status = await momentJoinStateApi(post.id)
+        if (status.code !== 1 || status.data.groupId !== groupId) {
+            throw new Error(status.msg || '关联群聊已变更，请重新打开帖子')
+        }
+        if (momentInfo.value !== post) return
+        joinState.value = status.data.status
+        if (joinState.value === 'member') {
+            // 申请获批后，客户端可能还没同步群会话，打开之前补写本地记录。
+            let conversation = await getConversationInfoById(groupId)
+            if (!conversation) {
+                const result = await getConversationListApi()
+                if (result.code !== 1) throw new Error(result.msg || '同步群聊失败')
+                conversation = result.data.find((item: { id: string }) => item.id === groupId)
+                if (!conversation || await addConversation(conversation) !== 1) throw new Error('无法同步群聊')
+            }
+            if (momentInfo.value === post) {
+                ;(window as any).windowToolApi.createNewWindow('standaloneChat', { conversation })
+            }
+        } else if (joinState.value !== 'pending') {
+            const result = await requestMomentGroupJoinApi(post.id)
+            if (result.code !== 1) throw new Error(result.msg || '发送入群申请失败')
+            if (momentInfo.value === post) {
+                joinState.value = result.data.status
+                if (joinState.value === 'pending') ElMessage.success('入群申请已提交')
+            }
+        }
+    } catch (error) {
+        ElMessage.error(error instanceof Error ? error.message : '无法打开关联群聊')
+    } finally {
+        joinBusy.value = false
+    }
+}
 const authorLabel = computed(() => labelFor(momentInfo.value?.userId))
 const canReward = computed(() => !!momentInfo.value && !!ownUserId.value
     && String(momentInfo.value.userId) !== ownUserId.value)
@@ -397,6 +498,7 @@ const windowIPC = async () => {
         const version = ++momentRequestVersion
         momentInfo.value = undefined
         rewardVisible.value = false
+        joinState.value = ''
         commentPageDTO.value = { momentId: 0, page: 1, pageSize: 10 }
         totalCommentCount.value = 0
         replyPageMap.value.clear()
@@ -407,6 +509,13 @@ const windowIPC = async () => {
             if (version !== momentRequestVersion) return
             if (res.code !== 1 || !res.data) throw new Error(res.msg || '动态加载失败')
             momentInfo.value = res.data
+            if (res.data.linkedGroup) {
+                void momentJoinStateApi(res.data.id).then(result => {
+                    if (version === momentRequestVersion && result.code === 1 && !joinBusy.value) {
+                        joinState.value = result.data.status
+                    }
+                }).catch(() => {})
+            }
             commentPageDTO.value.momentId = res.data.id
             await getComments()
         } catch (error) {
@@ -515,6 +624,104 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+.linked-group-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+    background: var(--color-surface-1);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+}
+
+.linked-group-avatar {
+    flex: none;
+    border-radius: var(--radius-sm);
+}
+
+.linked-group-info {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    gap: 2px;
+}
+
+.linked-group-label {
+    color: var(--color-text-muted);
+    font-size: 12px;
+}
+
+.linked-group-info strong {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-text-primary);
+}
+
+.linked-group-card :deep(.el-button) {
+    flex: none;
+}
+.accepted-answer {
+    /* 底色和文字使用同一套主题色，避免深色主题的浅色文字叠在浅绿底上。 */
+    background: color-mix(in srgb, var(--color-surface-1) 94%, var(--color-accent));
+    border: 1px solid var(--color-border-subtle);
+    border-inline-start: 3px solid var(--color-accent);
+    border-radius: var(--radius-lg);
+    margin-bottom: 18px;
+    padding: 14px 16px;
+}
+
+.accepted-answer-header,
+.accepted-answer-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+}
+
+.accepted-answer-header {
+    justify-content: space-between;
+}
+
+.accepted-answer-meta {
+    min-width: 0;
+}
+
+.accepted-answer-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+    border-radius: var(--radius-sm);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
+    font-size: 12px;
+}
+
+.accepted-answer-author {
+    color: var(--color-text-secondary);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.accepted-answer-text {
+    margin: 10px 0 0;
+    color: var(--color-text-primary);
+    font-size: 14px;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.accepted-answer-action {
+    --el-button-text-color: var(--color-text-secondary);
+    --el-button-bg-color: var(--color-surface-1);
+    --el-button-border-color: var(--color-border-subtle);
+    --el-button-hover-text-color: var(--color-text-accent);
+    --el-button-hover-bg-color: var(--color-accent-soft);
+    --el-button-hover-border-color: var(--color-accent);
+}
+
 .moment-info-container {
     width: 100%;
     height: 100%;

@@ -7,31 +7,24 @@ import { updateMessage } from '@/db/dualDB'
 
 let _fileTransferHandlersRegistered = false
 
-// 短语音可能先完成上传；只有 REST 已返回 remoteUrl 才允许投递 WS。
-export function sendUploadedFileIfReady(fileId) {
+// 文件可能先完成上传。等消息预存完毕后，再按消息 ID 更新并投递这一条。
+export async function sendUploadedFileIfReady(messageId) {
     const store = messageInfo()
-    const pending = store.getFileMessage(fileId)
-    const status = fileStatusListInfo().getFileUploadUpdateInfo(fileId)?.uploadStatus
-    if (!pending) return
-    if (status === statusMap.fail.value) {
-        pending.sendStatus = 2
-        store.markMessageFailed(String(pending.id), '文件上传失败')
-    }
+    const pending = store.getFileMessage(messageId)
+    const status = fileStatusListInfo().getFileUploadUpdateInfo(messageId)?.uploadStatus
+    const failed = status === statusMap.fail.value
+    if (!pending?.remoteUrl || (!failed && status !== statusMap.upload_finish.value)) return
     const message = { ...toRaw(pending) }
-    if (!message.remoteUrl) return
-    if (status === statusMap.fail.value) {
-        updateMessageFileSendStatusApi(fileId, 2)
-        updateMessage({ fileId }, { sendStatus: 2 })
-        return
+    store.removeFileMessage(messageId)
+    if (failed) store.markMessageFailed(messageId, '文件上传失败')
+    try {
+        const result = await updateMessageFileSendStatusApi(messageId, failed ? 2 : 1)
+        if (result.code !== 1) throw new Error(result.msg || '文件发送状态更新失败')
+        if (!failed) store.sendFileMessage(message, message.conversationId, message.receiverIds)
+    } catch (error) {
+        if (!failed) store.markMessageFailed(messageId, '文件发送状态更新失败')
+        console.error('文件发送状态更新失败', error)
     }
-    if (status !== statusMap.upload_finish.value) return
-    pending.sendStatus = 0
-    // 文件可用与消息确认是两个状态；SQLite 等待 ACK 后才写发送成功。
-    updateMessage({ id: message.id }, { sendStatus: 0 })
-    store.sendFileMessage(message, message.conversationId, message.receiverIds)
-    // 上传完成后由正常消息及 ACK 管理，移除临时项也避免重复完成事件再次投递。
-    store.removeFileMessage(fileId)
-    updateMessageFileSendStatusApi(fileId, 1)
 }
 
 export function registerFileTransferHandlers() {
@@ -39,15 +32,17 @@ export function registerFileTransferHandlers() {
     _fileTransferHandlersRegistered = true
 
     window.uploadFileApi.updateUploadProgress((e, uploadStatus) => {
-        const { fileId, uploadProgress, uploadSpeed } = uploadStatus
-        fileStatusListInfo().updateFileUploadProgressStatus(fileId, uploadProgress, uploadSpeed)
+        const { messageId, uploadProgress, uploadSpeed } = uploadStatus
+        if (!messageId || !messageInfo().getFileMessage(messageId)) return
+        fileStatusListInfo().updateFileUploadProgressStatus(messageId, uploadProgress, uploadSpeed)
     })
 
     window.uploadFileApi.updateUploadStatus(async (e, uploadStatus) => {
-        const { fileId, status } = await uploadStatus
-        fileStatusListInfo().updateFileUploadStatus(fileId,
+        const { messageId, status } = await uploadStatus
+        if (!messageId || !messageInfo().getFileMessage(messageId)) return
+        fileStatusListInfo().updateFileUploadStatus(messageId,
             status === 1 ? statusMap.upload_finish.value : statusMap.fail.value, status === 1 ? 100 : 0)
-        sendUploadedFileIfReady(fileId)
+        await sendUploadedFileIfReady(messageId)
     })
 
     window.uploadFileApi.updateDownloadProgress((e, downloadStatus) => {

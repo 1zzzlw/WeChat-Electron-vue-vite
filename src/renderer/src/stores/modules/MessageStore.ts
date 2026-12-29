@@ -355,22 +355,23 @@ export const messageInfo = defineStore('messageInfo', {
       }
     },
     // 添加文件消息（临时存储，用于上传完成后发送 WS）
-    addFileMessage(fileId: string, message: Message) {
-      this.fileMessgaeMap[fileId] = message
+    addFileMessage(messageId: string, message: Message) {
+      this.fileMessgaeMap[messageId] = message
     },
     // 获取文件消息
-    getFileMessage(fileId: string) {
-      return this.fileMessgaeMap[fileId]
+    getFileMessage(messageId: string) {
+      return this.fileMessgaeMap[messageId]
     },
     // 补充文件信息的路径
-    addFileUrl(fileId: string, remoteUrl: string) {
-      if (this.fileMessgaeMap[fileId]) {
-        this.fileMessgaeMap[fileId].remoteUrl = remoteUrl
+    addFileUrl(messageId: string, remoteUrl: string, remotePath?: string | null) {
+      if (this.fileMessgaeMap[messageId]) {
+        this.fileMessgaeMap[messageId].remoteUrl = remoteUrl
+        this.fileMessgaeMap[messageId].remotePath = remotePath
       }
     },
     // 移除文件消息缓存（文件发送完成后调用）
-    removeFileMessage(fileId: string) {
-      delete this.fileMessgaeMap[fileId]
+    removeFileMessage(messageId: string) {
+      delete this.fileMessgaeMap[messageId]
     }
   }
 })

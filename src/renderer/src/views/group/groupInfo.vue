@@ -71,13 +71,12 @@
               >查看全部 {{ memberList.length }} 人</el-button
             >
           </div>
-          <div class="member-preview">
-            <img
+          <div class="member-grid">
+            <GroupMemberItem
               v-for="member in memberList.slice(0, 8)"
               :key="member.userId"
-              :src="member.avatar"
-              :alt="member.username"
-              :title="member.username"
+              :member="member"
+              @profile="selectedMember = member"
             />
           </div></section
       ></template>
@@ -87,20 +86,8 @@
           <el-button text @click="showMemberList = false">返回概况</el-button>
         </div>
         <div class="member-grid">
-          <div v-for="member in memberList" :key="member.userId" class="member-item">
-            <img :src="member.avatar" :alt="member.username" /><span>{{
-              member.username || '用户'
-            }}</span
-            ><small>{{
-              member.role === 2
-                ? '群主'
-                : member.role === 1
-                  ? '管理员'
-                  : member.isMute === 1
-                    ? '已禁言'
-                    : '成员'
-            }}</small>
-          </div>
+          <GroupMemberItem v-for="member in memberList" :key="member.userId" :member="member"
+            @profile="selectedMember = member" />
         </div>
         <p class="detail-empty" v-if="!memberList.length">暂无成员资料</p>
       </section>
@@ -108,6 +95,7 @@
         <el-button type="primary" :loading="openingChat" @click="sendMessage">发消息</el-button>
       </footer>
     </article>
+    <GroupMemberProfile :member="selectedMember" @close="selectedMember = null" />
   </main>
 </template>
 <script lang="ts" setup>
@@ -118,6 +106,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Edit, User, SwitchButton, MoreFilled } from '@element-plus/icons-vue'
 import { conversationInfo } from '@/stores/modules/ConversationStore'
 import { groupMemberInfo } from '@/stores/modules/GroupMemberStore'
+import type { GroupMember } from '@/stores/modules/GroupMemberStore'
+import GroupMemberItem from '@/components/GroupMemberItem.vue'
+import GroupMemberProfile from '@/components/GroupMemberProfile.vue'
 import { groupListInfo } from '@/stores/modules/GroupListStore'
 import { addConversation, getConversationInfoById, updateConversation } from '@/db/dualDB'
 import {
@@ -146,6 +137,7 @@ const detailError = ref('')
 
 // 是否显示成员列表
 const showMemberList = ref(false)
+const selectedMember = ref<GroupMember | null>(null)
 
 // 当前用户ID（异步获取）
 const currentUserId = ref<string | number>('')
@@ -366,6 +358,7 @@ watch(
     detailError.value = ''
     groupExtraInfo.value = {}
     showMemberList.value = false
+    selectedMember.value = null
     // 获取当前用户ID
     try {
       const userId = await (window as any).userInfoApi.storeGetUserInfo('userId')
@@ -402,48 +395,10 @@ watch(
 .member-section-title h2 {
   margin: 0;
 }
-.member-preview {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.member-preview img {
-  width: 40px;
-  height: 40px;
-  object-fit: cover;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-2);
-}
 .member-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
-  gap: 24px 12px;
-}
-.member-item {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  color: var(--color-text-primary);
-}
-.member-item img {
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
-  object-fit: cover;
-  background: var(--color-surface-2);
-}
-.member-item span {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.member-item small {
-  font-size: 10px;
-  color: var(--color-text-muted);
+  gap: 6px;
 }
 .detail-error {
   color: var(--color-danger);

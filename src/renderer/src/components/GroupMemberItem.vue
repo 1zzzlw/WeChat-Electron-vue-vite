@@ -1,105 +1,90 @@
 <template>
-    <div class="member-item" :class="roleClass">
-        <img :src="member.avatar" class="member-avatar">
-        <span class="member-name">{{ member.username || roleLabel }}</span>
-        <span v-if="member.role === 2" class="member-role-tag owner-tag">群主</span>
-        <span v-else-if="member.role === 1" class="member-role-tag admin-tag">管理</span>
-        <span v-if="member.isMute === 1" class="member-role-tag mute-tag">禁言</span>
-    </div>
+    <button class="member-item" type="button" @click="$emit('profile')">
+        <el-avatar :src="member.avatar" shape="square" :size="44" class="member-avatar">
+            {{ name.slice(0, 1) }}
+        </el-avatar>
+        <span class="member-name" :title="name">{{ name }}</span>
+        <span v-if="member.role > 0 || member.isMute === 1" class="member-tags">
+            <span v-if="member.role === 2" class="member-role-tag owner-tag">群主</span>
+            <span v-else-if="member.role === 1" class="member-role-tag">管理员</span>
+            <span v-if="member.isMute === 1" class="member-role-tag mute-tag">禁言</span>
+        </span>
+    </button>
 </template>
 
 <script lang="ts" setup>
 import { computed } from 'vue'
+import type { GroupMember } from '@/stores/modules/GroupMemberStore'
 
-const props = defineProps<{
-    member: { userId: string | number; avatar: string; username?: string; role: number; isMute?: number }
-}>()
-
-const roleClass = computed(() => {
-    if (props.member.role === 2) return 'owner'
-    if (props.member.role === 1) return 'admin'
-    return ''
-})
-
-const roleLabel = computed(() => {
-    if (props.member.role === 2) return '群主'
-    if (props.member.role === 1) return '管理员'
-    return '成员'
-})
+const props = defineProps<{ member: GroupMember }>()
+defineEmits<{ profile: [] }>()
+const name = computed(() => props.member.username || '群成员')
 </script>
 
 <style scoped>
 .member-item {
     display: flex;
+    width: 100%;
+    min-width: 0;
     flex-direction: column;
     align-items: center;
     gap: 6px;
+    padding: 9px 3px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    background: transparent;
+    font: inherit;
     cursor: pointer;
-    padding: 8px 4px;
-    border-radius: 8px;
-    transition: all 0.3s;
 }
 
-.member-item:hover {
-    background: rgba(var(--color-accent-rgb), 0.1);
+.member-item:hover,
+.member-item:focus-visible {
+    background: var(--color-surface-2);
+    border-color: var(--color-border-subtle);
+}
+
+.member-item:focus-visible {
+    outline: 1px solid var(--color-text-accent);
 }
 
 .member-avatar {
-    width: 44px;
-    height: 44px;
-    border-radius: 10px;
-    object-fit: cover;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    transition: all 0.3s;
-}
-
-.member-item:hover .member-avatar {
-    border-color: rgba(var(--color-accent-rgb), 0.6);
-    box-shadow: 0 0 10px rgba(var(--color-accent-rgb), 0.3);
+    border: 1px solid var(--color-border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--color-surface-2);
+    color: var(--color-text-secondary);
 }
 
 .member-name {
-    font-size: 11px;
-    color: var(--color-text-secondary);
-    text-align: center;
     max-width: 100%;
     overflow: hidden;
+    color: var(--color-text-primary);
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
+.member-tags {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+}
+
 .member-role-tag {
-    font-size: 9px;
     padding: 1px 5px;
-    border-radius: 3px;
-    font-weight: 500;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface-2);
+    color: var(--color-text-secondary);
+    font-size: 10px;
+    white-space: nowrap;
 }
 
 .owner-tag {
-    background: rgba(255, 215, 0, 0.2);
-    color: #ffd700;
-    border: 1px solid rgba(255, 215, 0, 0.4);
-}
-
-.admin-tag {
-    background: rgba(var(--color-accent-rgb), 0.15);
-    color: var(--color-accent);
-    border: 1px solid rgba(var(--color-accent-rgb), 0.3);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
 }
 
 .mute-tag {
-    background: rgba(255, 71, 87, 0.15);
-    color: #ff4757;
-    border: 1px solid rgba(255, 71, 87, 0.3);
-}
-
-.member-item.owner .member-avatar {
-    border: 2px solid #ffd700;
-    box-shadow: 0 0 10px rgba(255, 215, 0, 0.4);
-}
-
-.member-item.admin .member-avatar {
-    border: 2px solid var(--color-accent);
-    box-shadow: 0 0 10px rgba(var(--color-accent-rgb), 0.4);
+    color: var(--color-danger);
 }
 </style>

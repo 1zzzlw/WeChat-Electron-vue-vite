@@ -13,6 +13,8 @@ export interface MomentsItem {
     comments: Comment[]
     rewardAmount: number
     likers: Like[]
+    acceptedComment?: Comment | null
+    linkedGroup?: { id: string; name: string; avatar?: string } | null
 }
 
 // 一级评论

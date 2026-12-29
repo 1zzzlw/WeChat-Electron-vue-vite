@@ -50,6 +50,15 @@ app.whenReady().then(async () => {
       results.push(style + '-' + theme + ' ' + route + '：正文铺满宽高，右侧点击可输入，长英文换行，目录收起与缩放保留内容')
     }
   }
+  // 模拟聊天打开动态窗口时传入的纯文本，覆盖多行和类似 HTML 的文字。
+  await win.loadFile(path.join(__dirname, '../out/renderer/index.html'), { hash: '/createMomentView', query: { chatDraft: '1' } })
+  for (let attempt = 0; attempt < 60; attempt++) {
+    if (await evaluate("document.querySelector('.ProseMirror')?.textContent.includes('第二行')")) break
+    await wait(30)
+  }
+  const draft = await evaluate("(() => { const editor = document.querySelector('.ProseMirror'); return { text: editor.textContent, paragraphs: editor.querySelectorAll('p').length, images: editor.querySelectorAll('img').length } })()")
+  assert.deepEqual(draft, { text: '群聊里的 <img> 应当保留为文字第二行', paragraphs: 2, images: 0 })
+  results.push('聊天文字正确带入动态草稿，保留换行并按普通文字处理')
   assert.deepEqual(errors.filter(message => /TypeError|ReferenceError/.test(message)), [])
   console.log(JSON.stringify({ results, output }, null, 2))
   clearTimeout(timeout); win.destroy(); app.exit(0)

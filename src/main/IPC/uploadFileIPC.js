@@ -48,10 +48,15 @@ ipcMain.handle('upload-file', async (e, file) => {
 ipcMain.on('update-pauseStatus', (e, file, isPause) => {
     if (isPause) {
         // 是暂停
-        stopUpload(file.fileId)
+        stopUpload(file)
     } else {
         // 重新上传
-        uploadFile(file, e.sender)
+        uploadFile(file, e.sender).catch(error => {
+            console.error('继续上传失败', error.message)
+            if (!e.sender.isDestroyed()) {
+                e.sender.send('upload-loadStatus', { messageId: file.messageId, fileId: file.fileId, status: 2 })
+            }
+        })
     }
 })
 
