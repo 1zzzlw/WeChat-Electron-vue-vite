@@ -18,7 +18,12 @@ test('退出登录结束旧页面、清除凭证并保留历史和外观配置�
         .replace(/^import .*\r?\n/gm, '').replace('export async function', 'async function')
         .replace("import('../File/fileUpload.js')", 'Promise.resolve({ cancelAllUploads: cancelUploadsMock })')
     const context = { refs: { mainWindow: main }, store: { delete: key => { delete saved[key] } },
-        accountSession: { clearCurrent: keep => events.push(['clear-session', keep]) },
+        accountSession: {
+            snapshot: () => ({ userId: saved.userId }),
+            isCurrent: snapshot => snapshot.userId === saved.userId,
+            clearCurrent: keep => events.push(['clear-session', keep])
+        },
+        revokeSession: async snapshot => events.push(['revoke-session', snapshot.userId]),
         BrowserWindow: { getAllWindows: () => [main, child] }, websocket: { disconnect: () => events.push('disconnect') },
         finishLoadingWindow: () => events.push('finish-loading'), cancelUploadsMock: () => events.push('cancel-uploads'),
         is: { dev: false }, process: { env: {} }, join: path.join, __dirname }
@@ -39,4 +44,5 @@ test('退出登录结束旧页面、清除凭证并保留历史和外观配置�
     assert.ok(events.indexOf('disconnect') < events.indexOf('about:blank'))
     assert.deepEqual(events.find(event => Array.isArray(event) && event[0] === 'size'), ['size', 400, 580])
     assert.deepEqual(events.find(event => Array.isArray(event) && event[0] === 'clear-session'), ['clear-session', false])
+    assert.deepEqual(events.find(event => Array.isArray(event) && event[0] === 'revoke-session'), ['revoke-session', 'old-user'])
 })

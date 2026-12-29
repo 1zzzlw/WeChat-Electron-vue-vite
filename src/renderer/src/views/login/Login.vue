@@ -126,6 +126,7 @@
         <p v-if="!canRemember" class="remember-hint">
           当前系统无法安全保存登录状态，仍可使用密码登录。
         </p>
+        <p v-else-if="rememberLogin" class="remember-hint">退出应用后可从本机确认登录。</p>
         <div class="login-form-button">
           <el-button type="primary" @click="Login(ruleFormRef)" :loading="isLoading"
             >登录</el-button

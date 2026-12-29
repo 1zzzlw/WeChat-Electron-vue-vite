@@ -146,3 +146,35 @@ test('快捷登录返回其他账号时拒绝激活', async () => {
   assert.equal(f.session.snapshot().userId, '')
   f.db.close()
 })
+
+test('同账号的重复记录只展示一次，重启和轮换后仍保留自己的已保存凭据', () => {
+  const f = fixture()
+  f.login('1792113130553811123')
+  const account = f.session.list()[0].account
+  const oldId = '1792113130553811000'
+  f.accounts.recordLogin({ id: oldId, account, username: '旧记录' }, false)
+  // 模拟旧版更新本机记录时丢失记住标记，但系统加密的有效凭据还在。
+  f.accounts.remember('1792113130553811123', false)
+  const restarted = new AccountSession(f.store, f.encryption, f.accounts, 'win32')
+  assert.deepEqual(restarted.list().map(item => [item.userId, item.canQuickLogin]), [['1792113130553811123', true]])
+  assert.equal(restarted.getRefreshToken(oldId), '')
+  assert.equal(restarted.updateTokens(restarted.snapshot(), 'new-access', 'new-refresh'), true)
+  const reopened = new AccountSession(f.store, f.encryption, f.accounts, 'win32')
+  assert.equal(reopened.getRefreshToken(), 'new-refresh')
+  assert.equal(reopened.list()[0].canQuickLogin, true)
+  f.db.close()
+})
+
+test('重新登录清理同账号的旧记录，退出登录仍清除记住的凭据', () => {
+  const f = fixture()
+  const id = '1792113130553811123'
+  const oldId = '1792113130553811000'
+  const account = 'account-' + id
+  f.session.activate({ id: oldId, account }, 'old-access', 'old-refresh', true)
+  f.login(id)
+  assert.equal(f.accounts.get(oldId), undefined)
+  assert.equal(f.session.getRefreshToken(oldId), '')
+  f.session.clearCurrent(false)
+  assert.equal(f.session.list()[0].canQuickLogin, false)
+  f.db.close()
+})

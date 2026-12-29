@@ -3,14 +3,16 @@
     <div class="auth-brand"><b>im</b><span>Aeon</span></div>
     <div class="pending-login-top">
       <h1 class="title">继续你的对话</h1>
-      <p class="auth-subtitle">检测到上次登录账号</p>
+      <p class="auth-subtitle">{{ account?.username || account?.account || '检测到已记住的账号' }}</p>
     </div>
     <div class="pending-login-mid">
-      <img :src="avatarUrl" alt="avatar" class="avatar" />
+      <el-avatar class="avatar" :size="104" :src="account?.avatar">
+        {{ (account?.username || account?.account || 'Aeon').slice(0, 1) }}
+      </el-avatar>
     </div>
     <div class="pending-login-bottom">
       <el-button @click="returnLogin">其他账号</el-button>
-      <el-button type="primary" @click="confirmLogin" :loading="isLoading">确认登录</el-button>
+      <el-button type="primary" @click="confirmLogin" :disabled="!account" :loading="isLoading">确认登录</el-button>
     </div>
   </div>
 </template>
@@ -18,24 +20,24 @@
 <script setup>
 import { ElMessage } from 'element-plus'
 import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { PendingLoginApi } from '@/api/User'
 import { enterAccount } from '@/utils/enterAccount'
 
 const router = useRouter()
+const route = useRoute()
 const isLoading = ref(false)
-const avatarUrl = ref('')
+const account = ref()
 
 const returnLogin = async () => {
   await window.accountApi.switchAccount()
 }
 
 const confirmLogin = async () => {
-  if (isLoading.value) return
+  if (isLoading.value || !account.value) return
   isLoading.value = true
   try {
-    const userId = await window.userInfoApi.storeGetUserInfo('userId')
-    const res = await PendingLoginApi(userId)
+    const res = await PendingLoginApi(account.value.userId)
     if (res.code === 1) await enterAccount(router)
     else {
       ElMessage.warning(res.msg || '登录过期，请重新登录')
@@ -49,8 +51,16 @@ const confirmLogin = async () => {
 }
 
 onMounted(async () => {
-  // 从本地存储中获取头像
-  avatarUrl.value = await window.userInfoApi.storeGetUserInfo('avatar')
+  try {
+    const id = typeof route.query.userId === 'string'
+      ? route.query.userId
+      : (await window.accountApi.getSession()).userId
+    const recent = await window.accountApi.listAccounts()
+    account.value = recent.find(item => item.userId === id && item.canQuickLogin)
+  } catch {
+    account.value = undefined
+  }
+  if (!account.value) await router.replace('/login')
 })
 </script>
 

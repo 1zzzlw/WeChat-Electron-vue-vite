@@ -197,7 +197,7 @@ const router = createRouter({
 })
 
 // 无需鉴权的白名单路由
-const authWhitelist = ['/login', '/register', '/registerUserInfo', '/uploadAvatar']
+const authWhitelist = ['/login', '/pendingLogin', '/register', '/registerUserInfo', '/uploadAvatar']
 
 // 子窗口路由白名单（通过 IPC 获取数据，不走 token 鉴权）
 const childWindowWhitelist = [
@@ -228,18 +228,29 @@ router.beforeEach(async (to, from, next) => {
     return
   }
 
-  // 获取 token（调用主进程的 IPC 接口）
-  const token = await window.userInfoApi.storeGetUserInfo('token')
-
-  // 根路径 '/'：根据 token 动态跳转
+  // 启动时以本机账号列表的安全凭据为准，当前会话为空时仍可恢复最近记住的账号。
   if (to.path === '/') {
-    if (token) {
-      next('/pendingLogin')
-    } else {
+    try {
+      const [session, accounts] = await Promise.all([
+        window.accountApi.getSession(),
+        window.accountApi.listAccounts()
+      ])
+      let saved = session.userId
+        ? accounts.find(account => account.canQuickLogin && account.userId === session.userId)
+        : accounts.find(account => account.canQuickLogin)
+      if (!saved && session.userId) {
+        // 旧的当前账号 ID 可能是重复记录，选择同账号名称下保存的那条完整凭据。
+        const currentName = String(await window.userInfoApi.storeGetUserInfo('account') || '').trim().toLowerCase()
+        saved = accounts.find(account => account.canQuickLogin && account.account.trim().toLowerCase() === currentName)
+      }
+      next(saved ? { name: 'pendingLogin', query: { userId: saved.userId } } : '/login')
+    } catch {
       next('/login')
     }
     return
   }
+
+  const token = await window.userInfoApi.storeGetUserInfo('token')
 
   // /main 下的受保护路由：检查 token 是否存在
   if (to.path.startsWith('/main') || to.matched.some((record) => record.path.startsWith('/main'))) {
