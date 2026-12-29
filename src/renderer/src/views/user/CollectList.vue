@@ -5,16 +5,12 @@
                 <AutocompleteSearch @select-contact="openContact" @select-conversation="openConversation" @select-message="openMessage" />
             </div>
             <div class="collect-mid">
-                <el-button @click="createNote">新建笔记</el-button>
-                <router-link to="/allCollectView">
-                    <div class="all-collect-item">
-                        <span class=""> 全部收藏 </span>
-                    </div>
+                <el-button type="primary" class="new-note" :icon="Plus" @click="createNote">新建笔记</el-button>
+                <router-link to="/allCollectView" class="collect-link">
+                    <el-icon><Star /></el-icon>全部收藏
                 </router-link>
-                <router-link to="/note">
-                    <div class="all-collect-item">
-                        <span class=""> 笔记 </span>
-                    </div>
+                <router-link to="/note" class="collect-link">
+                    <el-icon><Notebook /></el-icon>笔记
                 </router-link>
             </div>
             <div class="collect-bottom">
@@ -27,13 +23,14 @@
         </div>
         <div class="collect-list-right">
             <router-view v-slot="{ Component }">
-        <component :is="Component" v-if="Component" />
-        <ChatWelcome v-else />
-      </router-view>
+                <component :is="Component" v-if="Component" />
+                <ChatWelcome v-else />
+            </router-view>
         </div>
     </div>
 </template>
 <script setup lang="ts">
+import { Notebook, Plus, Star } from '@element-plus/icons-vue'
 import ChatWelcome from '@/components/ChatWelcome.vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -67,67 +64,62 @@ const createNote = () => {
 <style scoped>
 @import "@/css/layout.css";
 
-.tags-empty { padding: 12px; color: var(--color-text-muted); font-size: 12px; cursor: default; }
+.collect-list-left {
+    width: clamp(168px, 23vw, 224px);
+    box-sizing: border-box;
+}
+
+.collect-top {
+    height: auto;
+    justify-content: stretch;
+    padding: 14px 12px 10px;
+}
 
 .collect-mid {
-    border-bottom: 1px solid var(--color-border-subtle) !important;
-    padding-bottom: 16px;
-    margin-bottom: 16px;
-    padding-top: 10px;
+    display: grid;
+    gap: 4px;
+    padding: 0 12px 12px;
 }
 
-.collect-mid .el-button {
-    width: calc(100% - 24px);
-    margin: 0 12px 16px 12px;
-    /* 保持原有质感 */
-    background-color: rgba(var(--color-surface-rgb), 0.4);
-    border: 1px solid var(--color-border-subtle);
+.new-note {
+    height: 36px;
+    margin: 0 0 8px;
+}
+
+.collect-link {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-md);
+    color: var(--color-text-secondary);
+    text-decoration: none;
+    font-size: 13px;
+}
+
+.collect-link:hover {
+    background: var(--color-surface-1);
     color: var(--color-text-primary);
-    border-radius: 8px;
-    padding: 8px 16px;
-    font-size: 14px;
-    font-weight: 500;
-    text-align: left;
-    transition: all 0.15s ease;
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-    --el-button-hover-bg-color: rgba(var(--color-surface-rgb), 0.4);
-    --el-button-active-bg-color: rgba(var(--color-surface-rgb), 0.4);
 }
 
-.collect-mid .el-button:hover {
-    background-color: rgba(var(--color-surface-rgb), 0.4);
+.collect-link.router-link-exact-active {
     border-color: var(--color-border-subtle);
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.15);
-    transform: translateY(-1px);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
+    font-weight: 600;
 }
 
-.collect-mid .el-button:active {
-    background-color: rgba(var(--color-surface-rgb), 0.4);
-    border-color: var(--color-border-subtle);
-    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
-    transform: translateY(0);
+.collect-bottom {
+    padding-inline: 12px;
+    border-top: 1px solid var(--color-border-subtle);
 }
 
-.collect-mid .el-button:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.2);
-}
-
-.all-collect-item {
-    padding: 10px 12px;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: background-color 0.2s ease;
-    margin-bottom: 4px;
-}
-
-.all-collect-item:hover {
-    background-color: rgba(var(--color-surface-rgb), 0.4);
-}
-
-.all-collect-item span {
-    font-size: 14px;
-    color: var(--color-text-primary);
+.tags-empty {
+    margin: 0;
+    padding: 4px 0 12px 10px;
+    color: var(--color-text-muted);
+    font-size: 12px;
 }
 
 :deep(.el-collapse) {
@@ -149,6 +141,7 @@ const createNote = () => {
 
 .collect-list-right {
     flex: 1;
+    min-width: 0;
     height: 100%;
     overflow: hidden;
     display: flex;

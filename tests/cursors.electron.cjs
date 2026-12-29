@@ -21,6 +21,11 @@ app.whenReady().then(async () => {
     ipcMain.on('theme:initial', event => { event.returnValue = 'light' })
     ipcMain.on('style:initial', event => { event.returnValue = 'ai-native' })
     ipcMain.handle('style:get', () => 'ai-native')
+    ipcMain.handle('account:list', () => [])
+    ipcMain.handle('account:capabilities', () => ({ canRememberLogin: true }))
+    ipcMain.handle('account:session', () => ({ userId: '200', revision: 1, accessToken: 'cursor-test-token' }))
+    ipcMain.handle('ws:status:get', () => 3)
+    ipcMain.handle('ws:mobile-online:get', () => false)
     ipcMain.handle('window:getUserInfo', (_event, key) => key === 'token' ? 'cursor-test-token' : '')
     ipcMain.handle('query:conversation', () => [])
     ipcMain.handle('query:friend', () => [])
@@ -33,8 +38,8 @@ app.whenReady().then(async () => {
     })
     const results = []
     for (const kind of ['vue', 'standalone']) {
-        const window = new BrowserWindow({ width: kind === 'vue' ? 300 : 1100,
-            height: kind === 'vue' ? 370 : 700, resizable: kind !== 'vue', frame: false, show: false,
+        const window = new BrowserWindow({ width: kind === 'vue' ? 400 : 1100,
+            height: kind === 'vue' ? 580 : 700, resizable: kind !== 'vue', frame: false, show: false,
             webPreferences: { preload: path.join(root, 'out/preload/index.js'), contextIsolation: true,
                 sandbox: false, offscreen: true, backgroundThrottling: false, webSecurity: false,
                 partition: 'cursor-test' }

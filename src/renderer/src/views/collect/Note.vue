@@ -1,25 +1,34 @@
 <template>
-    <div class="note-count">
-        <div class="note-content">
-            <div class="title">
-                笔记
+    <section class="collection-page">
+        <header class="collection-header">
+            <div class="collection-heading">
+                <h1>笔记</h1>
+                <span class="collection-count">{{ favoritesList.length }} 条</span>
             </div>
-            <div class="note-content-view">
-                <el-scrollbar ref="scrollbarRef" noresize style="height: 100%; width: 100%">
-                    <div v-for="note in favoritesList" :key="note.id" class="note-item" @click="openInNote(note.id)">
-                        <div class="note-title">{{ note.title }}</div>
+        </header>
+        <div class="collection-body">
+            <div v-if="favoritesList.length === 0" class="collection-empty">
+                <el-icon><Notebook /></el-icon>
+                <strong>暂无笔记</strong>
+                <p>点击「新建笔记」记录内容。</p>
+            </div>
+            <el-scrollbar v-else style="width: 100%">
+                <div class="collection-items">
+                    <article v-for="note in favoritesList" :key="note.id" class="collection-item"
+                        tabindex="0" role="button" @click="openInNote(note.id)"
+                        @keydown.enter.self.prevent="openInNote(note.id)" @keydown.space.self.prevent="openInNote(note.id)">
+                        <h2 class="collection-item-title">{{ note.title || '未命名笔记' }}</h2>
                         <div class="note-content-html" v-html="note.content"></div>
-                        <div class="time">
-                            {{ formatMessageTime(note.updatedAt) }}
-                        </div>
-                    </div>
-                </el-scrollbar>
-            </div>
+                        <div class="collection-time">{{ formatMessageTime(note.updatedAt || note.createdAt) }}</div>
+                    </article>
+                </div>
+            </el-scrollbar>
         </div>
-    </div>
+    </section>
 </template>
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue';
+import { Notebook } from '@element-plus/icons-vue'
 import { getFavoritesApi } from '@/api/Favorites';
 import { addFavorites, getFavorites } from '@/db/dualDB';
 import emitter from '@/utils/mitt';
@@ -48,7 +57,7 @@ const getFavoritesList = async () => {
     if (favoritesList.value.length === 0) {
         // 本地数据库没有，尝试从服务端拉取
         const res = await getFavoritesApi()
-        favoritesList.value = res.data
+        favoritesList.value = res.data || []
         console.log(favoritesList.value)
         // 将从服务端拿到的数据存储到本地
         const favoritesPackList: any = []
@@ -82,123 +91,23 @@ onUnmounted(() => {
 })
 </script>
 <style scoped>
-.note-count {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    -webkit-app-region: no-drag;
-    background: rgba(var(--color-surface-rgb), 0.7);
-}
-
-.note-content {
-    width: 90%;
-    height: 90%;
-    display: flex;
-    flex-direction: column;
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.4);
-    box-shadow: 0 8px 32px rgba(var(--color-accent-rgb), 0.15), 0 0 0 1px rgba(var(--color-accent-rgb), 0.1);
-    background: rgba(var(--color-surface-rgb), 0.75);
-}
-
-.title {
-    width: 100%;
-    height: 48px;
-    line-height: 48px;
-    text-align: center;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--color-accent);
-    background: linear-gradient(135deg, rgba(var(--color-accent-rgb), 0.15) 0%, rgba(0, 217, 255, 0.1) 100%);
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    text-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
-    -webkit-app-region: drag;
-}
-
-.note-content-view {
-    width: 100%;
-    height: 100%;
-    flex: 1;
-    display: flex;
-    background: rgba(var(--color-surface-rgb), 0.6);
-    overflow: hidden;
-}
-
-.note-item {
-    margin: 8px 12px;
-    padding: 12px 16px;
-    background: rgba(var(--color-accent-rgb), 0.05);
-    border-radius: 10px;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.25);
-    transition: all 0.3s ease;
-    position: relative;
-    cursor: pointer;
-}
-
-.note-item:hover {
-    background: rgba(var(--color-accent-rgb), 0.1);
-    border-color: rgba(var(--color-accent-rgb), 0.4);
-    box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.2);
-    transform: translateY(-2px);
-}
-
-.note-title {
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--color-accent);
-    margin-bottom: 8px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.2);
-    text-shadow: 0 0 6px rgba(var(--color-accent-rgb), 0.2);
-}
+@import '@/css/collectionPage.css';
 
 .note-content-html {
+    max-height: 160px;
+    margin-bottom: 10px;
+    overflow: hidden;
+    color: var(--color-text-secondary);
     font-size: 14px;
-    color: var(--color-text-primary);
     line-height: 1.6;
-}
-
-.time {
-    position: absolute;
-    right: 12px;
-    bottom: 8px;
-    font-size: 12px;
-    color: var(--color-text-accent);
-    z-index: 1;
-    white-space: nowrap;
-    opacity: 0.8;
+    overflow-wrap: anywhere;
 }
 
 :deep(.note-content-html img) {
-    max-width: 30%;
-    border-radius: 8px;
-    margin: 8px auto;
-    border: 2px solid rgba(var(--color-accent-rgb), 0.2);
-    box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.15);
-    transition: all 0.3s ease;
-}
-
-:deep(.note-content-html img:hover) {
-    border-color: rgba(var(--color-accent-rgb), 0.4);
-    box-shadow: 0 4px 12px rgba(var(--color-accent-rgb), 0.3);
-    transform: scale(1.02);
-}
-
-:deep(.el-scrollbar__bar) {
-    background: rgba(var(--color-accent-rgb), 0.05);
-}
-
-:deep(.el-scrollbar__thumb) {
-    background: rgba(var(--color-accent-rgb), 0.4);
-    border-radius: 4px;
-}
-
-:deep(.el-scrollbar__thumb:hover) {
-    background: rgba(var(--color-accent-rgb), 0.6);
+    max-width: min(100%, 180px);
+    max-height: 100px;
+    border-radius: var(--radius-md);
+    object-fit: contain;
 }
 
 :deep(.note-content-html strong),

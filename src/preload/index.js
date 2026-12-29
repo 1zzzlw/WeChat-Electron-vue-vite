@@ -32,12 +32,16 @@ const applyTheme = theme => {
   }
 }
 window.addEventListener('DOMContentLoaded', () => {
-  applyTheme(currentTheme)
   applyStyle(currentStyle)
+  applyTheme(currentTheme)
 }, { once: true })
 ipcRenderer.on('theme:changed', (_event, theme) => applyTheme(theme))
 ipcRenderer.on('style:changed', (_event, value) => applyStyle(value))
 const themeApi = {
+  applyInitialAppearance: () => {
+    applyStyle(currentStyle)
+    applyTheme(currentTheme)
+  },
   getStyle: () => ipcRenderer.invoke('style:get'),
   setStyle: value => ipcRenderer.invoke('style:set', value),
   onStyleChanged: callback => {

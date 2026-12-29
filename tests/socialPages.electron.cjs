@@ -65,7 +65,7 @@ function createWindow(width, height) {
   })
   windows.push(win)
   win.webContents.on('console-message', (event) => {
-    if (event.level === 'error') errors.push(event.message)
+    if (event.level === 'error') errors.push(`${event.message} (${event.sourceId}:${event.lineNumber})`)
   })
   return win
 }
@@ -106,11 +106,83 @@ app
     ipcMain.handle('fixture:theme:get', () => theme)
     ipcMain.on('fixture:profile:set', (_event, key, value) => profileWrites.push({ key, value }))
     ipcMain.on('fixture:new-window', (_event, type, data) => opened.push({ type, data }))
+    let accepted = false
+    let appliedToLinkedGroup = false
+    let uploadedVersion = false
+    let reviewJoin = false
+    let approvedJoin = false
+    const groupApplications = []
+    let groupContacts = false
+    let hasCollected = false
+    const savedNote = { id: 'note-1', type: 0, title: '活动安排', content: '<p>集合地点已确认</p>', updatedAt: '2026-12-28T16:00:00' }
+    let uploadedGroupAvatar = false
+    const linkedAvatar = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="steelblue"/></svg>')
+    const updatedAvatar = linkedAvatar + '#updated'
+    const quickLogins = []
+    ipcMain.handle('fixture:quick-login', (_event, id) => {
+      quickLogins.push(id)
+      return { code: 0, msg: '模拟网络不可达' }
+    })
+    ipcMain.handle('fixture:join-avatar', (_event, sources) => {
+      assert.deepEqual(sources, [linkedAvatar, updatedAvatar])
+      return new Uint8Array([137, 80, 78, 71])
+    })
+    const answer = { id: 7, momentId: 11, username: '群友', content: '这里是解决方法', likeCount: 0 }
+    ipcMain.handle('fixture:select-file', () => ({ fileId: 'selected', fileName: '新版资料.docx', fileSize: 200 }))
+    ipcMain.handle('fixture:voice-upload', (event, file) => {
+      assert.equal(file.versionOf, '12')
+      assert.equal(file.fileType, 5)
+      uploadedVersion = true
+      event.sender.send('upload-loadStatus', { fileId: file.fileId, status: 1 })
+    })
     const friend = createWindow(400, 640),
       chat = createWindow(1100, 700)
     await friend.webContents.session.protocol.handle('http', async (request) => {
       const url = new URL(request.url)
       let response = { code: 1, data: [] }
+      if (url.pathname === '/moments/detail/11') {
+        response.data = { id: '11', userId: 'fixture-user', username: '天空', content: '<p>测试答疑</p>',
+          likeCount: 0, commentCount: 1, acceptedComment: accepted ? answer : null,
+          linkedGroup: { id: 'fixture-group', name: '设计交流组', avatar: linkedAvatar } }
+      }
+      if (url.pathname === '/moments/comments/query' && url.searchParams.get('momentId') === '11') {
+        response.data = { total: 1, data: [answer] }
+      }
+      if (url.pathname === '/moments/11/acceptedComment') accepted = url.searchParams.get('commentId') === '7'
+      if (url.pathname === '/conversation/moment/11/join') {
+        if (request.method === 'POST') appliedToLinkedGroup = true
+        response.data = { groupId: 'fixture-group', status: appliedToLinkedGroup ? 'pending' : 'available' }
+      }
+      if (url.pathname === '/conversation/linkableGroups') {
+        response.data = [{ id: 'fixture-group', name: '设计交流组', avatar: linkedAvatar }]
+      }
+      if (url.pathname === '/conversation/fixture-group/momentJoinRequests') {
+        response.data = [{ userId: '103', username: '申请人', avatar: linkedAvatar, requestedAt: '2026-12-28T12:00:00' }]
+      }
+      if (url.pathname === '/conversation/fixture-group/momentJoinRequests/103') {
+        assert.equal(url.searchParams.get('approved'), 'true')
+        approvedJoin = true
+        response.data = { addedCount: 1, avatarTicket: 'join-ticket', avatarUrls: [linkedAvatar, updatedAvatar] }
+      }
+      if (url.pathname === '/conversation/inviteAvatar') {
+        const form = await request.formData()
+        assert.equal(form.get('avatarTicket'), 'join-ticket')
+        uploadedGroupAvatar = true
+        response.data = updatedAvatar
+      }
+      if (url.pathname === '/wallet/info') response.data = { balance: 10, freezeBalance: 0 }
+      if (url.pathname === '/wallet/records') {
+        response.data = { total: 1, records: [{ id: 9, type: 4, typeDesc: '打赏收入', amount: 1, businessId: '11', afterBalance: 10 }] }
+      }
+      if (url.pathname === '/message/10/replies') {
+        response.data = [{ id: '13', senderId: '100', msgType: 1, content: '这是一条引用回复', sendStatus: 1 }]
+      }
+      if (url.pathname === '/message/12/fileVersions') {
+        const original = { versionNumber: 1, fileName: '参考资料.docx', fileSize: 100, remoteUrl: 'http://fixture.test/version-one' }
+        response.data = uploadedVersion
+          ? [{ versionNumber: 2, fileName: '新版资料.docx', fileSize: 200, remoteUrl: 'http://fixture.test/version-two' }, original]
+          : [original]
+      }
       if (url.pathname === '/user/me') response = { code: 1, data: profile }
       if (url.pathname === '/user/updateInfo') {
         Object.assign(profile, await request.json())
@@ -176,6 +248,13 @@ app
             { userId: '101', username: '周安', role: 0, avatar: '' }
           ]
         }
+      if (groupContacts && url.pathname.includes('/groupMemberList/')) {
+        response.data.push(...['102', '103', '104', '105'].map(userId => ({ userId, username: '群友 ' + userId, role: 0, avatar: '' })))
+      }
+      if (reviewJoin && url.pathname.includes('/groupMemberList/')) {
+        response.data = [{ userId: 'fixture-user', username: '天空', role: 2, avatar: linkedAvatar }]
+        if (approvedJoin) response.data.push({ userId: '103', username: '申请人', role: 0, avatar: updatedAvatar })
+      }
       if (url.pathname === '/user/search') {
         const keyword = url.searchParams.get('number')
         if (keyword === 'slow') await delay(180)
@@ -194,8 +273,14 @@ app
                 }
               }
       }
+      if (url.pathname === '/friend/ids') response.data = ['100']
+      if (hasCollected && (url.pathname === '/favorites/list' || url.pathname === '/favorites/getNote')) {
+        response.data = [savedNote]
+      }
       if (url.pathname === '/apply/send') {
-        applications++
+        const application = await request.json()
+        if (application.applyMsg === '来自群聊') groupApplications.push(application)
+        else applications++
         await delay(100)
         response = { code: 1, data: 'fixture-apply' }
       }
@@ -423,6 +508,53 @@ app
         await evaluate(chat, "document.querySelector('.member-section-title button').click()")
         await waitFor(chat, "document.querySelectorAll('.member-item').length === 2")
         await save(chat, label + '-group-members')
+        if (style === 'swiss' && theme === 'dark') {
+          groupContacts = true
+          await route(chat, 'standaloneChat', { group: '1', groupContacts: '1' })
+          await waitFor(chat, "!!document.querySelector('.details-button')")
+          await evaluate(chat, "document.querySelector('.details-button').click()")
+          await waitFor(chat, "document.querySelectorAll('.members-list .member-item').length === 5")
+          await evaluate(chat, "document.querySelector('.members-header-actions button[aria-expanded]').click()")
+          await waitFor(chat, "document.querySelectorAll('.members-list .member-item').length === 6")
+          await evaluate(chat, "document.querySelector('.members-list .member-item').click()")
+          await waitFor(chat, "document.querySelector('.member-profile .profile-details dd')?.textContent === '100'")
+          const action = ".el-dialog:has(.member-profile) .el-dialog__footer button"
+          await waitFor(chat, `document.querySelector('${action}')?.textContent.trim() === '发送消息'`)
+          await save(chat, label + '-group-member-profile')
+          await evaluate(chat, `document.querySelector('${action}').click()`)
+          await waitFor(chat, "!document.querySelector('.member-profile')?.getClientRects().length")
+          assert.equal(opened.at(-1).type, 'standaloneChat')
+          assert.equal(opened.at(-1).data.conversation.id, '200_100')
+          assert.equal(opened.at(-1).data.conversation.targetId, '100')
+          await evaluate(chat, "document.querySelectorAll('.members-list .member-item')[1].click()")
+          await waitFor(chat, `document.querySelector('${action}')?.textContent.trim() === '加好友'`)
+          await evaluate(chat, `document.querySelector('${action}').click(); document.querySelector('${action}').click()`)
+          await waitFor(chat, `document.querySelector('${action}')?.textContent.trim() === '已申请'`)
+          assert.deepEqual(groupApplications, [{ toUserId: '101', applyMsg: '来自群聊' }])
+          groupContacts = false
+          results.push('群成员资料：好友打开对应私聊，陌生人通过群聊发起好友申请')
+        }
+        await route(chat, 'collectList')
+        await waitFor(chat, "!!document.querySelector('.collect-link[href=\"#/allCollectView\"]')")
+        await evaluate(chat, "document.querySelector('.collect-link[href=\"#/allCollectView\"]').click()")
+        await waitFor(chat, "document.querySelector('.collection-empty strong')?.textContent === '暂无收藏'")
+        await save(chat, label + '-collections')
+        await evaluate(chat, "document.querySelector('.collect-link[href=\"#/note\"]').click()")
+        await waitFor(chat, "document.querySelector('.collection-empty strong')?.textContent === '暂无笔记'")
+        await save(chat, label + '-notes')
+        if (style === 'swiss' && theme === 'dark') {
+          hasCollected = true
+          await route(chat, 'allCollectView')
+          await waitFor(chat, "document.querySelector('.collection-item-title')?.textContent === '活动安排'")
+          await evaluate(chat, "document.querySelector('.collect-link[href=\"#/note\"]').click()")
+          await waitFor(chat, "document.querySelector('.collection-item[role=button]')?.textContent.includes('集合地点已确认')")
+          await evaluate(chat, "document.querySelector('.collection-item').click()")
+          await delay(50)
+          assert.equal(opened.at(-1).type, 'createNote')
+          assert.equal(opened.at(-1).data.id, savedNote.id)
+          hasCollected = false
+          results.push('收藏和笔记：导航、空态、笔记预览与打开编辑窗口通过')
+        }
         await route(chat, 'account')
         await waitFor(
           chat,
@@ -493,6 +625,11 @@ app
     await route(chat, 'moments')
     await waitFor(chat, "document.querySelectorAll('.post-item').length === 20")
     await delay(850)
+    assert.equal(
+      await evaluate(chat, "document.querySelector('.moments-content .el-scrollbar__wrap').scrollTop"),
+      0,
+      '首屏排版不能让滚动位置跟随页尾移动'
+    )
     assert.equal(
       await evaluate(
         chat,
@@ -627,6 +764,63 @@ app
     await evaluate(chat, "document.querySelector('.search-group .el-input__clear').click()")
     await waitFor(chat, "document.querySelector('.post-item')?.dataset.postId === '9001'")
     results.push('正文搜索：筛选分页、忽略迟到结果、无结果反馈和清空后恢复列表通过')
+    chat.webContents.send('fixture:style:changed', 'swiss')
+    chat.webContents.send('fixture:theme:changed', 'dark')
+    await waitFor(chat, "document.documentElement.dataset.uiStyle === 'swiss' && document.documentElement.dataset.theme === 'dark'")
+    assert.equal(await evaluate(chat, "getComputedStyle(document.querySelector('.search-group .el-input__wrapper')).borderTopWidth"), '0px')
+    await save(chat, 'swiss-dark-moments-search')
+    // 用同一个业务场景核对实际按钮、接口参数和响应后的界面状态。
+    const button = label => `[...document.querySelectorAll('button')].find(button => button.getClientRects().length && button.textContent.trim() === ${JSON.stringify(label)})`
+    const click = async label => {
+      await waitFor(chat, '!!(' + button(label) + ')')
+      await evaluate(chat, '(' + button(label) + ').click()')
+    }
+    await route(chat, 'momentInfoView', { community: '1' })
+    await waitFor(chat, "!!document.querySelector('.linked-group-avatar img')")
+    await click('采纳')
+    await waitFor(chat, "document.querySelector('.accepted-answer')?.textContent.includes('这里是解决方法')")
+    await click('申请入群')
+    await waitFor(chat, "document.body.innerText.includes('等待群主审批')")
+
+    await route(chat, 'wallet')
+    await click('查看原帖')
+    await delay(50)
+    assert.deepEqual(opened.at(-1), { type: 'momentInfoView', data: '11' })
+
+    await route(chat, 'standaloneChat', { community: '1', group: '1' })
+    await waitFor(chat, "!!document.querySelector('#message10 .chat-bubble')")
+    await evaluate(chat, "document.querySelector('#message10 .chat-bubble').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 250, clientY: 120 }))")
+    await click('查看回复')
+    await waitFor(chat, "document.querySelector('.thread-reply')?.textContent.includes('这是一条引用回复')")
+    await evaluate(chat, "document.querySelector('.el-dialog__headerbtn').click()")
+    await click('查看文件')
+    await waitFor(chat, "document.querySelector('.file-version-row')?.textContent.includes('第 1 版')")
+    await click('上传新版')
+    await waitFor(chat, "document.querySelector('.file-version-row')?.textContent.includes('新版资料.docx')")
+    assert.equal(await evaluate(chat, "document.querySelectorAll('.file-version-row').length"), 2)
+    results.push('聊天回复聚合、新版文件、评论采纳、帖子入群申请、钱包跳原帖通过')
+
+    reviewJoin = true
+    await route(chat, 'standaloneChat', { group: '1' })
+    await waitFor(chat, "!!document.querySelector('.header-identity')")
+    await evaluate(chat, "document.querySelector('.header-identity').click()")
+    await click('帖子入群申请')
+    await waitFor(chat, "!!document.querySelector('.join-request-avatar img')")
+    await click('同意')
+    await waitFor(chat, "document.querySelector('.header-identity img')?.src.endsWith('#updated')")
+    assert.equal(uploadedGroupAvatar, true)
+
+    await route(chat, 'createMomentView', { chatDraft: '1' })
+    await waitFor(chat, "!!document.querySelector('.el-select__wrapper')")
+    await evaluate(chat, "document.querySelector('.el-select__wrapper').click()")
+    await waitFor(chat, "document.querySelector('.group-option')?.textContent.includes('设计交流组')")
+
+    await route(chat, '', { remembered: '1' })
+    await waitFor(chat, "document.querySelector('.pending-login-count')?.textContent.includes('已记住的测试账号')")
+    await click('确认登录')
+    await waitFor(chat, "document.body.innerText.includes('模拟网络不可达')")
+    assert.deepEqual(quickLogins, ['remembered-account'])
+    results.push('帖子群头像、群候选、申请头像、审批后更新群头像和记住账号启动页通过')
     assert.deepEqual(
       errors.filter((message) => /TypeError|ReferenceError/.test(message)),
       []

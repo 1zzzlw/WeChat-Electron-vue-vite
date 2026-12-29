@@ -1,80 +1,58 @@
 <template>
-    <div class="favorite-count">
-        <div class="favorite-content">
-            <div class="title">
-                <span>全部收藏</span>
-                <span class="count-badge">{{ favoritesList.length }}</span>
+    <section class="collection-page">
+        <header class="collection-header">
+            <div class="collection-heading">
+                <h1>全部收藏</h1>
+                <span class="collection-count">{{ favoritesList.length }} 条</span>
             </div>
+        </header>
 
-            <div class="favorite-content-view">
-                <el-scrollbar ref="scrollbarRef" noresize style="height: 100%; width: 100%">
-                    <!-- 空状态 -->
-                    <div v-if="favoritesList.length === 0" class="empty-state">
-                        <el-icon class="empty-icon">
-                            <Star />
-                        </el-icon>
-                        <div class="empty-text">暂无收藏</div>
-                        <div class="empty-tip">右键消息点击"收藏"即可添加</div>
-                    </div>
-
-                    <!-- 收藏列表 -->
-                    <div v-for="item in favoritesList" :key="item.id" class="favorite-item"
+        <div class="collection-body">
+            <div v-if="favoritesList.length === 0" class="collection-empty">
+                <el-icon><Star /></el-icon>
+                <strong>暂无收藏</strong>
+                <p>右键点击聊天消息，选择「收藏」。</p>
+            </div>
+            <el-scrollbar v-else style="width: 100%">
+                <div class="collection-items">
+                    <article v-for="item in favoritesList" :key="item.id" class="collection-item"
                         @click="handleItemClick(item)">
-                        <!-- 类型标签 -->
-                        <div class="item-type" :class="getTypeClass(item.type)">
-                            {{ getTypeLabel(item.type) }}
+                        <div class="item-header">
+                            <span class="item-type">{{ getTypeLabel(item.type) }}</span>
+                            <button type="button" class="delete-button" aria-label="删除收藏" title="删除收藏"
+                                @click.stop="confirmDelete(item.id)">
+                                <el-icon><Delete /></el-icon>
+                            </button>
                         </div>
+                        <h2 v-if="item.type === 0 && item.title" class="collection-item-title">{{ item.title }}</h2>
 
-                        <!-- 标题（笔记类型显示标题） -->
-                        <div v-if="item.type === 0 && item.title" class="item-title">
-                            {{ item.title }}
-                        </div>
-
-                        <!-- 内容区域 -->
                         <div class="item-body">
-                            <!-- 笔记内容（tiptap HTML） -->
                             <div v-if="item.type === 0" class="note-content-html" v-html="item.content"></div>
-
-                            <!-- 文本消息（HTML格式） -->
                             <div v-else-if="item.type === 1" class="text-content" v-html="item.content"></div>
-
-                            <!-- 图片消息 -->
                             <div v-else-if="item.type === 2" class="image-content">
                                 <img :src="item.content" alt="收藏图片" @error="handleImageError">
                             </div>
-
-                            <!-- 视频消息 -->
                             <div v-else-if="item.type === 3" class="file-content">
                                 <el-icon><VideoCamera /></el-icon>
                                 <span>视频消息</span>
                             </div>
-
-                            <!-- 文件消息 -->
                             <div v-else class="file-content">
                                 <el-icon><Document /></el-icon>
                                 <span>{{ item.title || '文件消息' }}</span>
                             </div>
                         </div>
 
-                        <!-- 底部信息 -->
                         <div class="item-footer">
-                            <span class="source" v-if="item.sourceUsername">
-                                来自: {{ item.sourceUsername }}
+                            <span v-if="item.sourceUsername" class="source" :title="item.sourceUsername">
+                                来自 {{ item.sourceUsername }}
                             </span>
-                            <span class="time">{{ formatMessageTime(item.updatedAt || item.createdAt) }}</span>
-
-                            <!-- 操作按钮 -->
-                            <div class="item-actions" @click.stop>
-                                <el-icon class="action-icon delete" @click="confirmDelete(item.id)">
-                                    <Delete />
-                                </el-icon>
-                            </div>
+                            <span class="collection-time">{{ formatMessageTime(item.updatedAt || item.createdAt) }}</span>
                         </div>
-                    </div>
-                </el-scrollbar>
-            </div>
+                    </article>
+                </div>
+            </el-scrollbar>
         </div>
-    </div>
+    </section>
 </template>
 
 <script setup lang="ts">
@@ -88,9 +66,6 @@ import { formatMessageTime } from '@/utils/utils'
 
 // 收藏列表数据
 const favoritesList = ref<any[]>([])
-
-// 滚动条引用
-const scrollbarRef = ref()
 
 /**
  * 获取类型标签文字
@@ -106,19 +81,6 @@ const getTypeLabel = (type: number) => {
     return map[type] || '其他'
 }
 
-/**
- * 获取类型标签CSS class
- */
-const getTypeClass = (type: number) => {
-    const map: Record<number, string> = {
-        0: 'type-note',
-        1: 'type-text',
-        2: 'type-image',
-        3: 'type-video',
-        4: 'type-file'
-    }
-    return map[type] || 'type-text'
-}
 
 /**
  * 处理点击收藏项
@@ -226,175 +188,25 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
-.favorite-count {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    -webkit-app-region: no-drag;
-    background: rgba(var(--color-surface-rgb), 0.7);
-}
+@import '@/css/collectionPage.css';
 
-.favorite-content {
-    width: 90%;
-    height: 90%;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    border-radius: 12px;
-    overflow: hidden;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.4);
-    box-shadow:
-        0 8px 32px rgba(var(--color-accent-rgb), 0.15),
-        0 0 0 1px rgba(var(--color-accent-rgb), 0.1);
-    background: rgba(var(--color-surface-rgb), 0.75);
-}
-
-.title {
-    width: 100%;
-    height: 48px;
+.item-header {
     display: flex;
     align-items: center;
-    justify-content: center;
-    gap: 10px;
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--color-accent);
-    background: linear-gradient(135deg, rgba(var(--color-accent-rgb), 0.15) 0%, rgba(0, 217, 255, 0.1) 100%);
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    text-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
-    -webkit-app-region: drag;
-}
-
-.count-badge {
-    padding: 2px 10px;
-    background: rgba(var(--color-accent-rgb), 0.2);
-    border-radius: 10px;
-    font-size: 12px;
-    color: var(--color-accent);
-    border: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    box-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.2);
-}
-
-.favorite-content-view {
-    width: 100%;
-    flex: 1;
-    min-height: 0;
-    display: flex;
-    background: rgba(var(--color-surface-rgb), 0.6);
-    overflow: hidden;
-}
-
-.empty-state {
-    width: 100%;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    color: var(--color-text-accent);
-}
-
-.empty-icon {
-    font-size: 48px;
-    color: var(--color-text-accent);
-    animation: pulse 2s ease-in-out infinite;
-}
-
-@keyframes pulse {
-
-    0%,
-    100% {
-        opacity: 0.5;
-    }
-
-    50% {
-        opacity: 1;
-    }
-}
-
-.empty-text {
-    font-size: 16px;
-    color: var(--color-text-accent);
-}
-
-.empty-tip {
-    font-size: 13px;
-    color: var(--color-text-accent);
-}
-
-.favorite-item {
-    margin: 8px 12px;
-    padding: 12px 16px;
-    background: rgba(var(--color-accent-rgb), 0.05);
-    border-radius: 10px;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.25);
-    transition: all 0.3s ease;
-    position: relative;
-    cursor: pointer;
-    -webkit-app-region: no-drag;
-}
-
-.favorite-item:hover {
-    background: rgba(var(--color-accent-rgb), 0.1);
-    border-color: rgba(var(--color-accent-rgb), 0.4);
-    box-shadow: 0 2px 8px rgba(var(--color-accent-rgb), 0.2);
-    transform: translateY(-2px);
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
 }
 
 .item-type {
-    position: absolute;
-    top: 10px;
-    right: 12px;
-    padding: 2px 8px;
-    border-radius: 4px;
+    padding: 2px 7px;
+    border-radius: var(--radius-sm);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
     font-size: 11px;
-    font-weight: 500;
-    color: var(--color-text-primary);
-    opacity: 0.9;
-}
-
-.item-type.type-note {
-    background: rgba(var(--color-accent-rgb), 0.6);
-    box-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
-}
-
-.item-type.type-text {
-    background: rgba(var(--color-accent-rgb), 0.6);
-    box-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
-}
-
-.item-type.type-image {
-    background: rgba(255, 118, 224, 0.6);
-    box-shadow: 0 0 8px rgba(255, 118, 224, 0.3);
-}
-
-.item-type.type-video {
-    background: rgba(255, 165, 0, 0.6);
-    box-shadow: 0 0 8px rgba(255, 165, 0, 0.3);
-}
-
-.item-type.type-file {
-    background: rgba(144, 147, 153, 0.6);
-    box-shadow: 0 0 8px rgba(144, 147, 153, 0.3);
-}
-
-.item-title {
-    font-size: 15px;
-    font-weight: 600;
-    color: var(--color-accent);
-    margin-bottom: 8px;
-    padding-bottom: 4px;
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.2);
-    text-shadow: 0 0 6px rgba(var(--color-accent-rgb), 0.2);
-    padding-right: 50px;
 }
 
 .item-body {
-    padding-right: 50px;
     margin-bottom: 10px;
 }
 
@@ -414,25 +226,18 @@ onUnmounted(() => {
 }
 
 .image-content {
-    width: 100%;
-    border-radius: 8px;
+    width: fit-content;
+    max-width: 100%;
+    border-radius: var(--radius-md);
     overflow: hidden;
-    background: rgba(0, 0, 0, 0.2);
+    background: var(--color-surface-2);
 }
 
 .image-content img {
-    width: 100%;
-    max-height: 300px;
+    max-width: 100%;
+    max-height: 240px;
     object-fit: contain;
-    border-radius: 8px;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.2);
     display: block;
-    transition: all 0.3s ease;
-}
-
-.image-content img:hover {
-    border-color: rgba(var(--color-accent-rgb), 0.4);
-    box-shadow: 0 0 12px rgba(var(--color-accent-rgb), 0.3);
 }
 
 .file-content {
@@ -440,9 +245,8 @@ onUnmounted(() => {
     align-items: center;
     gap: 8px;
     padding: 10px 14px;
-    background: rgba(var(--color-accent-rgb), 0.08);
-    border-radius: 6px;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.15);
+    background: var(--color-surface-2);
+    border-radius: var(--radius-md);
 }
 
 .file-content .el-icon {
@@ -453,6 +257,7 @@ onUnmounted(() => {
 .file-content span {
     font-size: 14px;
     color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
 }
 
 /* tiptap HTML渲染样式 */
@@ -570,62 +375,40 @@ onUnmounted(() => {
 .item-footer {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    gap: 12px;
     padding-top: 8px;
-    border-top: 1px solid rgba(var(--color-accent-rgb), 0.15);
+    border-top: 1px solid var(--color-border-subtle);
 }
 
 .source {
-    font-size: 12px;
-    color: var(--color-text-accent);
-    max-width: 40%;
+    min-width: 0;
     overflow: hidden;
+    color: var(--color-text-secondary);
+    font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
 
-.time {
-    font-size: 12px;
-    color: var(--color-text-accent);
+.item-footer .collection-time {
+    margin-left: auto;
 }
 
-.item-actions {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-}
-
-.action-icon {
-    font-size: 16px;
-    color: var(--color-text-accent);
+.delete-button {
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: 14px;
     cursor: pointer;
-    transition: all 0.3s ease;
-    padding: 4px;
-    border-radius: 4px;
 }
 
-.action-icon:hover {
-    color: var(--color-accent);
-    background: rgba(var(--color-accent-rgb), 0.15);
-    box-shadow: 0 0 8px rgba(var(--color-accent-rgb), 0.3);
-}
-
-.action-icon.delete:hover {
-    color: #ff4757;
-    background: rgba(255, 71, 87, 0.15);
-    box-shadow: 0 0 8px rgba(255, 71, 87, 0.3);
-}
-
-:deep(.el-scrollbar__bar) {
-    background: rgba(var(--color-accent-rgb), 0.05);
-}
-
-:deep(.el-scrollbar__thumb) {
-    background: rgba(var(--color-accent-rgb), 0.4);
-    border-radius: 4px;
-}
-
-:deep(.el-scrollbar__thumb:hover) {
-    background: rgba(var(--color-accent-rgb), 0.6);
+.delete-button:hover,
+.delete-button:focus-visible {
+    background: var(--color-surface-2);
+    color: var(--color-danger);
 }
 </style>

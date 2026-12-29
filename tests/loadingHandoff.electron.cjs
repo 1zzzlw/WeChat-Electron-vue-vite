@@ -40,14 +40,47 @@ function createWindow(options) {
 
 app.whenReady().then(async () => {
     const data = new Map()
+    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'easychat-handoff-'))
+    const renderer = path.join(root, 'out/renderer') + path.sep
+    const loadingHtml = await fs.readFile(path.join(renderer, 'loading.html'), 'utf8')
+    const loadingPath = path.join(output, 'loading.html')
+    // 记录第一笔画布绘制和 DOM 完成前的样式，避免把最终样式当成首帧。
+    await fs.writeFile(loadingPath, loadingHtml.replace('<head>', `<head>
+        <base href="${pathToFileURL(renderer).href}">
+        <script>
+            const originalStroke = CanvasRenderingContext2D.prototype.stroke
+            CanvasRenderingContext2D.prototype.stroke = function (...args) {
+                window.firstLoadingStroke ??= { style: document.documentElement.dataset.uiStyle, cap: this.lineCap }
+                return originalStroke.apply(this, args)
+            }
+            document.addEventListener('readystatechange', () => {
+                if (document.readyState === 'interactive') window.initialStyle = document.documentElement.dataset.uiStyle
+            })
+        </script>`))
     ipcMain.on('theme:initial', event => { event.returnValue = 'light' })
-    ipcMain.on('style:initial', event => { event.returnValue = 'ai-native' })
-    ipcMain.handle('style:get', () => 'ai-native')
+    ipcMain.on('style:initial', event => { event.returnValue = 'swiss' })
+    ipcMain.handle('style:get', () => 'swiss')
     ipcMain.handle('theme:get', () => 'light')
+    ipcMain.handle('account:list', () => [])
+    ipcMain.handle('account:capabilities', () => ({ canRememberLogin: true }))
+    ipcMain.handle('account:session', () => ({
+        userId: data.get('userId') || '', revision: data.has('userId') ? 1 : 0,
+        accessToken: data.get('token') || ''
+    }))
+    ipcMain.handle('account:login', () => {
+        const profile = { id: 'handoff-user', username: '测试用户', account: 'fixture', avatar: pathToFileURL(path.join(root, 'resources/icon.png')).href }
+        data.set('userId', profile.id)
+        data.set('username', profile.username)
+        data.set('avatar', profile.avatar)
+        data.set('token', 'fixture-access')
+        return { code: 1, data: profile }
+    })
     ipcMain.handle('window:getUserInfo', (_event, key) => data.get(key))
     ipcMain.handle('window:setUserInfo', (_event, key, value) => data.set(key, value))
     ipcMain.handle('query:conversation', () => [])
     ipcMain.handle('query:friend', () => [])
+    ipcMain.handle('ws:status:get', () => 3)
+    ipcMain.handle('ws:mobile-online:get', () => false)
     main = createWindow({ width: 400, height: 580 })
     let visible = true
     let frame = null
@@ -77,7 +110,7 @@ app.whenReady().then(async () => {
                 order.push({ event: 'closed-loading' })
                 completed()
             })
-            loading.loadFile(path.join(root, 'out/renderer/loading.html'))
+            void loading.loadFile(loadingPath)
             return loading
         },
         multipleInsert() {}, initAndUpdateUserLoginRecord() {},
@@ -88,11 +121,9 @@ app.whenReady().then(async () => {
     })
     await main.webContents.session.protocol.handle('http', request => {
         if (/verify/i.test(request.url)) return new Response(Buffer.alloc(0), { headers: { 'Content-Type': 'image/png' } })
-        const response = /\/login/.test(request.url)
-            ? { code: 1, data: { id: 'handoff-user', username: '测试用户', account: 'fixture', avatar: pathToFileURL(path.join(root, 'resources/icon.png')).href } }
-            : { code: 1, data: [] }
-        return new Response(JSON.stringify(response), { headers: { 'Content-Type': 'application/json',
-            refreshtoken: 'fixture-token', authorization: 'Bearer fixture-access' } })
+        return new Response(JSON.stringify({ code: 1, data: [] }), {
+            headers: { 'Content-Type': 'application/json' }
+        })
     })
     await main.loadFile(path.join(root, 'out/renderer/index.html'), { hash: '/login' })
     await waitFor(main, "!!document.querySelector('.login-form-button button')")
@@ -115,6 +146,9 @@ app.whenReady().then(async () => {
     for (let attempt = 0; attempt < 100 && !loading; attempt++) await delay(30)
     assert.ok(loading, '登录成功后应出现加载窗口')
     await waitFor(loading, "!document.querySelector('.continue').hidden")
+    assert.equal(await loading.webContents.executeJavaScript('window.initialStyle'), 'swiss')
+    await waitFor(loading, "!!window.firstLoadingStroke")
+    assert.deepEqual(await loading.webContents.executeJavaScript('window.firstLoadingStroke'), { style: 'swiss', cap: 'butt' })
     assert.equal(visible, false)
     await loading.webContents.executeJavaScript("document.querySelector('.continue').click()")
     await finished
@@ -126,9 +160,8 @@ app.whenReady().then(async () => {
     assert.ok(order.findIndex(item => item.event === 'show-main') < order.findIndex(item => item.event === 'closed-loading'))
     assert.equal(await main.webContents.executeJavaScript("!!document.querySelector('.main-count') && !document.querySelector('.login-count')"), true)
     assert.deepEqual(errors, [])
-    const output = await fs.mkdtemp(path.join(os.tmpdir(), 'easychat-handoff-'))
     await fs.writeFile(path.join(output, 'first-main-frame.png'), frame.toPNG())
-    console.log(JSON.stringify({ result: '真实登录、加载、路由挂载、隐藏合成、显示与关闭顺序通过；首次显示帧不是登录帧', order, output }, null, 2))
+    console.log(JSON.stringify({ result: '首次加载首笔使用瑞士风格；主界面完成绘制后才显示', order, output }, null, 2))
     clearTimeout(timeout)
     windows.forEach(window => { if (!window.isDestroyed()) window.destroy() })
     app.exit(0)

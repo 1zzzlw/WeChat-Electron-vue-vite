@@ -1,8 +1,6 @@
 <template>
     <div class="createNote-content">
-        <div class="header">
-            笔记
-        </div>
+        <div class="header">{{ isUpdate ? '编辑笔记' : '新建笔记' }}</div>
 
         <!-- 工具栏 -->
         <div class="toolbar" style="-webkit-app-region: no-drag;">
@@ -87,7 +85,7 @@
             <button @click="editor?.chain().focus().redo().run()" :disabled="!editor?.can().redo()"
                 class="iconfont icon-zhongzuo" title="重做" />
 
-            <button @click="saveContent" class="iconfont icon-baocun" title="保存" />
+            <button type="button" class="save-note" @click="saveContent">保存</button>
 
         </div>
 
@@ -339,52 +337,54 @@ onMounted(async () => {
     height: 100%;
     display: flex;
     flex-direction: column;
-    background: rgba(var(--color-surface-rgb), 0.55);
-    backdrop-filter: blur(10px);
+    background: var(--color-bg-deep);
 }
 
 .header {
-    width: 100%;
-    padding: 15px;
-    display: flex;
-    justify-content: center;
+    padding: 14px clamp(16px, 4vw, 32px);
     -webkit-app-region: drag;
     color: var(--color-text-primary);
     font-size: 18px;
-    font-weight: 500;
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
+    font-weight: 650;
+    border-bottom: 1px solid var(--color-border-subtle);
 }
 
 .toolbar {
-    padding: 12px;
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
+    padding: 8px clamp(16px, 4vw, 32px);
+    border-bottom: 1px solid var(--color-border-subtle);
     display: flex;
     flex-wrap: wrap;
-    gap: 8px;
-    background: rgba(var(--color-surface-rgb), 0.55);
+    gap: 4px;
+    background: var(--color-surface-1);
 }
 
 .toolbar button {
-    padding: 6px 12px;
-    border: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    background: rgba(var(--color-surface-rgb), 0.7);
+    min-width: 30px;
+    min-height: 30px;
+    padding: 4px 8px;
+    border: 1px solid transparent;
+    background: transparent;
     color: var(--color-text-primary);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
     cursor: pointer;
     font-size: 13px;
-    transition: all 0.2s ease;
 }
 
-.toolbar button:hover {
-    background: rgba(var(--color-accent-rgb), 0.2);
-    border-color: rgba(var(--color-accent-rgb), 0.5);
-    transform: translateY(-1px);
+.toolbar button:hover:not(:disabled) {
+    border-color: var(--color-border-hover);
 }
 
 .toolbar button.is-active {
-    background: rgba(var(--color-accent-rgb), 0.4);
-    border-color: rgba(var(--color-accent-rgb), 0.6);
-    color: var(--color-text-primary);
+    background: var(--color-accent-soft);
+    color: var(--color-text-accent);
+}
+
+.toolbar .save-note {
+    margin-left: auto;
+    padding-inline: 12px;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
 }
 
 .toolbar button:disabled {
@@ -395,23 +395,23 @@ onMounted(async () => {
 .editor-area {
     overflow: auto;
     flex: 1;
-    height: 100%;
-    background: rgba(var(--color-surface-rgb), 0.55);
+    min-height: 0;
 }
 
 .editor-wrapper {
-    flex: 1;
-    height: 100%;
+    max-width: 900px;
+    min-height: 100%;
+    margin-inline: auto;
 }
 
 :deep(.ProseMirror) {
-    padding: 20px;
-    height: 100%;
+    box-sizing: border-box;
+    min-height: max(55vh, 220px);
+    padding: 16px clamp(16px, 4vw, 32px) 40px;
     outline: none;
     color: var(--color-text-primary);
     line-height: 1.6;
-    font-family: "Ma Shan Zheng", "STKaiti", "KaiTi", "PingFang SC", sans-serif;
-    font-size: 20px;
+    font-size: 15px;
 }
 
 :deep(.ProseMirror strong),
@@ -534,20 +534,19 @@ onMounted(async () => {
 }
 
 .title-input {
-    width: 100%;
+    box-sizing: border-box;
+    width: min(100%, 900px);
+    margin-inline: auto;
     display: flex;
     justify-content: center;
     align-items: center;
-    padding: 8px 20px;
-    border-bottom: 1px solid rgba(var(--color-accent-rgb), 0.3);
-    background: rgba(var(--color-surface-rgb), 0.55);
-    backdrop-filter: blur(8px);
+    padding: 14px clamp(16px, 4vw, 32px) 0;
 }
 
-.el-input {
-    width: 50%;
-    font-size: 20px;
-    font-weight: 900;
+.title-input .el-input {
+    width: 100%;
+    font-size: 17px;
+    font-weight: 650;
     height: 40px;
 }
 
