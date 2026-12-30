@@ -1,16 +1,13 @@
 export type {
-  AgentModelRequestConfig,
-  AIStreamCompletedData,
-  AIStreamHandlers,
-  AIStreamStartedData,
-  SavedAIMessage,
-  SendAIMessageRequest
-} from '@/types/agentApi'
-
-export type { AgentModelConfig, ModelOption, SavedModelConfig } from '@/types/agentModel'
-export { DEFAULT_MODEL } from '@/types/agentModel'
-
-export type { AgentMessage, AgentMessageStatus, AgentServiceStatus } from '@/types/agentChat'
+  AgentCharacter,
+  AgentCharacterInput,
+  AgentChatMessage,
+  AgentChatMessageStatus,
+  AgentChatReply,
+  AgentConversation,
+  AgentMessage,
+  AgentMessagePage
+} from '@/types/agentChat'
 
 export type { userApplyInfo, groupApplyInfo } from '@/types/applyInfo'
 

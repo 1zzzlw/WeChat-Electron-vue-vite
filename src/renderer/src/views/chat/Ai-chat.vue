@@ -2,89 +2,157 @@
   <div class="agent-workbench">
     <aside class="agent-sidebar" aria-label="AI 伙伴导航">
       <div class="sidebar-brand">
-        <span class="brand-mark"><el-icon>
-            <CompanionIcon />
-          </el-icon></span>
-        <div><strong>IM Agent</strong><small>把日常留在对话里</small></div>
-      </div>
-      <div class="companion-card">
-        <span class="companion-avatar" aria-hidden="true">AI</span>
-        <strong>{{ person?.name || '你的 AI 伙伴' }}</strong>
-        <span>{{ person?.status || '从相识，慢慢了解彼此' }}</span>
-      </div>
-      <nav class="companion-nav">
-        <button v-for="item in navigation" :key="item.id" type="button" :aria-label="item.label"
-          :class="{ 'is-active': activeTab === item.id }" :aria-current="activeTab === item.id ? 'page' : undefined"
-          @click="activeTab = item.id">
+        <span class="brand-mark">
           <el-icon>
-            <component :is="item.icon" />
-          </el-icon><span>{{ item.label }}</span><span v-if="item.id === 'chat'" class="nav-marker"
-            aria-hidden="true"></span>
-        </button>
-      </nav>
-      <div class="sidebar-note">
-        <span class="note-line"></span>
-        <p>一个聊天窗口，<br />一段持续发生的相处。</p>
+            <CompanionIcon />
+          </el-icon>
+        </span>
+        <div>
+          <strong>IM Agent</strong>
+          <small>把日常留在对话里</small>
+        </div>
       </div>
-      <button class="sidebar-settings" type="button" :aria-pressed="activeTab === 'settings'"
-        @click="activeTab = 'settings'">
-        <el-icon>
-          <Setting />
-        </el-icon>连接与设置
-      </button>
+
+      <div class="companion-card">
+        <span class="companion-avatar" aria-hidden="true">{{ avatarLetter }}</span>
+        <strong>{{ chat.displayName }}</strong>
+        <span>{{ characterSubtitle }}</span>
+      </div>
+
+      <div class="sidebar-section-header">
+        <span>对话</span>
+        <button type="button" class="icon-button" aria-label="新建对话" title="新建对话"
+          :disabled="!character || creating || sending || maintenanceBusy" @click="newConversation">
+          <el-icon>
+            <Plus />
+          </el-icon>
+        </button>
+      </div>
+
+      <nav class="conversation-list" aria-label="会话列表">
+        <p v-if="!conversations.length" class="conversation-empty">
+          {{ loadingConversations ? '正在加载对话…' : '还没有对话' }}
+        </p>
+        <div v-for="conversation in conversations" :key="conversation.conversation_id" :class="['conversation-item', {
+          'is-active': conversation.conversation_id === activeConversationId && view === 'chat',
+          'is-archived': conversation.is_archived
+        }]">
+          <button type="button" class="conversation-main"
+            :aria-current="conversation.conversation_id === activeConversationId && view === 'chat' ? 'page' : undefined"
+            @click="openConversation(conversation)">
+            <span class="conversation-title">{{ conversation.title || '未命名对话' }}</span>
+            <small>{{ conversation.is_archived ? '已归档' : formatDay(conversation.created_at) }}</small>
+          </button>
+          <div class="conversation-actions">
+            <button type="button" class="icon-button" :aria-label="'重命名' + (conversation.title || '未命名对话')"
+              title="重命名" :disabled="maintenanceBusy" @click="renameConversation(conversation)">
+              <el-icon>
+                <EditPen />
+              </el-icon>
+            </button>
+            <button type="button" class="icon-button"
+              :aria-label="(conversation.is_archived ? '恢复' : '归档') + (conversation.title || '未命名对话')"
+              :title="conversation.is_archived ? '恢复会话' : '归档会话'" :disabled="maintenanceBusy"
+              @click="toggleArchive(conversation)">
+              <el-icon>
+                <component :is="conversation.is_archived ? RefreshLeft : FolderRemove" />
+              </el-icon>
+            </button>
+            <button v-if="conversation.is_archived" type="button" class="icon-button maintenance-delete"
+              :aria-label="'删除' + (conversation.title || '未命名对话')" title="永久删除会话"
+              :disabled="maintenanceBusy || sending" @click="deleteConversation(conversation)">
+              <el-icon>
+                <Delete />
+              </el-icon>
+            </button>
+          </div>
+        </div>
+        <label class="archive-toggle">
+          <input v-model="includeArchived" type="checkbox" :disabled="maintenanceBusy" /> 显示已归档
+        </label>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button type="button" class="sidebar-settings" :class="{ 'is-active': view === 'profile' }" aria-label="角色设定"
+          @click="openProfile">
+          <el-icon>
+            <Setting />
+          </el-icon>角色设定
+        </button>
+      </div>
     </aside>
 
     <section class="companion-main">
       <header class="companion-header">
-        <div>
-          <span class="section-caption">{{
-            activeTab === 'chat' ? '日常对话' : activeTab === 'moments' ? '生活片段' : '偏好设置'
-          }}</span>
-          <h1>
-            {{
-              activeTab === 'chat'
-                ? person?.name || '你的 AI 伙伴'
-                : activeTab === 'moments'
-                  ? '朋友圈'
-                  : '连接与设置'
-            }}
-          </h1>
+        <div class="header-title">
+          <span class="section-caption">{{ view === 'profile' ? '角色设定' : '日常对话' }}</span>
+          <h1>{{ headerTitle }}</h1>
         </div>
-        <div v-if="activeTab === 'chat'" class="header-actions">
-          <span class="connection-status" role="status"><i :class="{ 'is-available': service?.available }"></i>{{
-            connectionLabel }}</span>
-          <button type="button" class="icon-button" :aria-pressed="searchOpen" aria-label="搜索已加载的消息" title="搜索已加载的消息"
-            @click="toggleSearch">
+        <div v-if="view === 'chat'" class="header-actions">
+          <span class="connection-status" role="status">
+            <i :class="{ 'is-available': statusOk }"></i>{{ statusLabel }}
+          </span>
+          <button v-if="character && activeConversationId" type="button" class="icon-button" :aria-pressed="searchOpen"
+            aria-label="搜索已加载的消息" title="搜索已加载的消息" @click="toggleSearch">
             <el-icon>
               <Search />
-            </el-icon>
-          </button>
-          <button type="button" class="icon-button" :disabled="!person?.exists || person?.requiresCreation"
-            aria-label="语音通话" title="给伙伴打电话" @click="callOpen = true">
-            <el-icon>
-              <Phone />
             </el-icon>
           </button>
         </div>
       </header>
 
-      <template v-if="activeTab === 'chat'">
+      <template v-if="view === 'chat'">
         <div v-if="searchOpen" class="chat-search">
           <el-icon>
             <Search />
-          </el-icon><input ref="searchInput" v-model="searchQuery" aria-label="搜索已加载的消息" placeholder="搜索已加载的消息"
+          </el-icon>
+          <input ref="searchInput" v-model="searchQuery" aria-label="搜索已加载的消息" placeholder="搜索已加载的消息"
             @keydown.esc="closeSearch" />
-          <span>{{ filteredMessages.length }} 条</span><button class="icon-button" type="button" aria-label="关闭搜索"
-            @click="closeSearch">
+          <span>{{ visibleMessages.length }} 条</span>
+          <button class="icon-button" type="button" aria-label="关闭搜索" @click="closeSearch">
             <el-icon>
               <Close />
             </el-icon>
           </button>
         </div>
-        <main ref="thread" class="chat-content" :aria-busy="loading" aria-label="与 AI 伙伴的聊天记录">
-          <AgentCharacterCreate v-if="person && (!person.exists || person.requiresCreation)" :user-id="chat.userId"
-            :config-id="selectedModelOption.isDefault ? undefined : selectedModelOption.id" @created="loadPage" />
-          <div v-else-if="messages.length === 0" class="conversation-welcome">
+
+        <main ref="thread" class="chat-content" :aria-busy="loadingMessages || sending" aria-label="与 AI 伙伴的聊天记录">
+          <div v-if="!ready" class="thread-state">
+            <el-icon class="state-icon">
+              <CompanionIcon />
+            </el-icon>
+            <p>正在连接对话服务…</p>
+          </div>
+          <div v-else-if="initError" class="thread-state">
+            <el-icon class="state-icon">
+              <InfoFilled />
+            </el-icon>
+            <p>{{ initError }}</p>
+            <button type="button" class="secondary-button" @click="bootstrap">重新连接</button>
+          </div>
+          <div v-else-if="!character" class="thread-state">
+            <span class="section-caption">先认识一下</span>
+            <h2>给你的 AI 伙伴一个身份</h2>
+            <p>设定名字与背景后，就可以开始对话。角色设定会影响之后的每一次回复。</p>
+            <button type="button" class="secondary-button" @click="openProfile">
+              <el-icon>
+                <EditPen />
+              </el-icon>去设定角色
+            </button>
+          </div>
+          <div v-else-if="!activeConversationId" class="thread-state">
+            <h2>开始一段新的对话</h2>
+            <p>每段对话独立保存消息，长期记忆会在对话之间共享。</p>
+            <button type="button" class="secondary-button" :disabled="creating" @click="newConversation">
+              <el-icon>
+                <Plus />
+              </el-icon>新建对话
+            </button>
+          </div>
+          <div v-else-if="loadingMessages && !messages.length" class="thread-state">
+            <p>正在加载聊天记录…</p>
+          </div>
+          <div v-else-if="!messages.length" class="conversation-welcome">
             <div class="welcome-symbol" aria-hidden="true">
               <el-icon>
                 <CompanionIcon />
@@ -94,7 +162,7 @@
             <h2>今天，有什么想聊的吗？</h2>
             <p>聊聊刚发生的小事，分享一个念头，<br />或者，只是来打声招呼。</p>
             <div class="conversation-starters">
-              <button v-for="prompt in starters" :key="prompt" type="button" @click="chooseStarter(prompt)">
+              <button v-for="prompt in STARTERS" :key="prompt" type="button" @click="chooseStarter(prompt)">
                 {{ prompt }}<el-icon>
                   <ArrowRight />
                 </el-icon>
@@ -102,80 +170,68 @@
             </div>
           </div>
           <div v-else class="message-thread">
-            <p v-if="searchOpen && filteredMessages.length === 0" class="empty-search">
-              没有找到匹配的消息
-            </p>
-            <template v-for="(message, index) in filteredMessages" :key="message.id">
-              <div v-if="isNewDay(index)" class="day-divider">
-                {{ formatDay(message.createdAt) }}
-              </div>
-              <article :class="['chat-message', { 'is-user': message.role === 'user' }]">
-                <span class="message-avatar" aria-hidden="true">{{
-                  message.role === 'user' ? '我' : 'AI'
-                }}</span>
+            <div v-if="hasMore" class="load-older">
+              <button type="button" class="secondary-button" :disabled="loadingMore" @click="loadOlder">
+                {{ loadingMore ? '正在加载…' : '加载更早的消息' }}
+              </button>
+            </div>
+            <p v-if="searchOpen && visibleMessages.length === 0" class="empty-search">没有找到匹配的消息</p>
+            <template v-for="(message, index) in visibleMessages" :key="message.message_id">
+              <div v-if="isNewDay(index)" class="day-divider">{{ formatDay(message.created_at) }}</div>
+              <article :class="['chat-message', {
+                'is-user': message.role === 'user',
+                'is-failed': message.status === 'failed'
+              }]">
+                <span class="message-avatar" aria-hidden="true">{{ message.role === 'user' ? '我' : avatarLetter }}</span>
                 <div class="message-column">
                   <div class="message-bubble">
                     {{ message.content
-                    }}<span v-if="message.status === 'streaming'" class="streaming-cursor" aria-hidden="true"></span>
-                    <AgentMedia v-for="part in mediaParts(message.parts)" :key="part.assetId" :user-id="chat.userId"
-                      :asset-id="part.assetId" :kind="part.type" />
+                    }}<span v-if="message.status === 'sending'" class="streaming-cursor" aria-hidden="true"></span>
                   </div>
-                  <span class="message-time">{{ formatTime(message.createdAt)
-                    }}<span v-if="message.status === 'failed'" class="send-failed"> · 未发送</span><span
-                      v-else-if="message.status === 'sending'"> · 发送中</span></span>
+                  <span class="message-time">
+                    {{ formatTime(message.created_at) }}<template v-if="message.status === 'failed'"><span
+                        class="send-failed"> · 未送达或回复失败</span><button type="button" class="text-button"
+                        :disabled="sending" @click="retryMessage(message)">重试</button></template><span
+                      v-else-if="message.status === 'sending'"> · 发送中</span><span
+                      v-else-if="message.role !== 'user' && message.used_memory_ids?.length" class="memory-meta"> ·
+                      参考 {{ message.used_memory_ids.length }} 条长期记忆{{ memoryModeText(message.memory_mode) }}</span>
+                  </span>
                 </div>
               </article>
             </template>
           </div>
         </main>
-        <div v-if="person?.exists && !person?.requiresCreation" class="composer-area">
-          <div v-if="notice || service?.available === false" class="service-notice" role="status">
+
+        <div v-if="character && activeConversationId" class="composer-area">
+          <div v-if="activeConversationArchived" class="service-notice" role="status">
             <el-icon>
               <InfoFilled />
-            </el-icon><span>{{ notice || '聊天服务暂未开放，你可以先设置模型连接，或留下想说的话。' }}</span>
-            <button type="button" :disabled="loading || isSending" @click="loadPage">
-              重新连接
+            </el-icon><span>该会话已归档，恢复后才能继续聊天。</span>
+            <button type="button" @click="restoreActiveConversation">恢复会话</button>
+          </div>
+          <div v-if="notice" class="service-notice" role="status">
+            <el-icon>
+              <InfoFilled />
+            </el-icon><span>{{ notice }}</span>
+            <button v-if="draft.trim() && !activeConversationArchived" type="button" :disabled="sending"
+              @click="submitMessage">重试</button>
+            <button type="button" aria-label="关闭提示" @click="notice = ''">
+              <el-icon>
+                <Close />
+              </el-icon>
             </button>
           </div>
-          <form class="composer-shell" @submit.prevent="sendMessage">
-            <div class="composer-toolbar">
-              <div>
-                <button type="button" class="icon-button" :disabled="mediaBusy || !person?.exists" aria-label="发送图片"
-                  title="发送图片" @click="fileInput?.click()">
-                  <el-icon>
-                    <Picture />
-                  </el-icon></button><button type="button" class="icon-button" :disabled="mediaBusy || !person?.exists"
-                  :aria-label="recording ? '结束录音' : '录制短语音'" :title="recording ? '点击结束录音' : '录制短语音'"
-                  @click="toggleRecording">
-                  <el-icon>
-                    <Microphone />
-                  </el-icon>
-                </button>
-              </div>
-              <button class="model-shortcut" type="button" @click="activeTab = 'settings'">
-                <el-icon>
-                  <Connection />
-                </el-icon><span>{{ selectedModelOption.configName }}</span><el-icon>
-                  <ArrowRight />
-                </el-icon>
-              </button>
-            </div>
-            <input ref="fileInput" class="sr-only" type="file" accept="image/png,image/jpeg,image/webp"
-              @change="selectImage" />
-            <div v-if="mediaBusy || recording || attachments.length" class="attachment-strip" role="status">
-              <span v-if="mediaBusy">正在理解媒体…</span><span v-if="recording">正在录音，点击麦克风结束</span>
-              <button v-for="asset in attachments" :key="asset.id" type="button"
-                @click="attachments = attachments.filter((a) => a.id !== asset.id)">
-                {{ asset.kind === 'image' ? '图片' : '语音' }} · 移除
-              </button>
-            </div>
+          <form class="composer-shell" @submit.prevent="submitMessage">
             <label class="sr-only" for="companion-draft">发送给 AI 伙伴的消息</label>
-            <textarea id="companion-draft" ref="composerInput" v-model="draft" rows="3" maxlength="10000"
-              placeholder="想说的话，慢慢说…" @keydown="onComposerKeydown"></textarea>
+            <textarea id="companion-draft" ref="composerInput" v-model="draft" rows="3" maxlength="8000"
+              placeholder="想说的话，慢慢说…" :disabled="activeConversationArchived"
+              @keydown="onComposerKeydown"></textarea>
             <div class="composer-footer">
-              <span>Enter 发送 <span class="shortcut-divider">/</span> Shift + Enter 换行</span><button class="send-button"
-                type="submit" :disabled="!canSend" :title="service?.available ? '发送消息' : '聊天服务暂不可用'">
-                <span>{{ isSending ? '发送中' : '发送' }}</span><el-icon>
+              <span>Enter 发送 <span class="shortcut-divider">/</span> Shift + Enter 换行</span>
+              <button class="send-button" type="submit" :disabled="!canSend"
+                :title="activeConversationArchived ? '恢复会话后才能发送' : '发送消息'">
+                <span>{{ sending ? '等待回复' : '发送' }}</span>
+                <el-icon>
                   <ArrowUp />
                 </el-icon>
               </button>
@@ -184,657 +240,633 @@
         </div>
       </template>
 
-      <main v-else-if="activeTab === 'moments'" class="moments-content">
-        <div class="moments-cover">
-          <span class="section-caption">一些想分享的时刻</span>
-          <h2>生活在聊天之外，<br />也会继续。</h2>
-          <p>这里会留下伙伴愿意与你分享的日常。</p>
-          <el-icon aria-hidden="true">
-            <Picture />
-          </el-icon>
-        </div>
-        <AgentMoments v-if="chat.userId" :key="chat.userId" :user-id="chat.userId" />
-      </main>
-
-      <main v-else class="settings-content">
+      <main v-else class="settings-content profile-content">
         <section class="settings-section">
           <div class="settings-heading">
             <div>
-              <span class="section-caption">模型连接</span>
-              <h2>选择聊天使用的模型</h2>
-              <p>切换模型不会重置人物、记忆或相处经历。</p>
+              <span class="section-caption">人物设定</span>
+              <h2>{{ character ? '调整伙伴的背景与说话方式' : '创建你的 AI 伙伴' }}</h2>
+              <p>设定会作为角色背景注入每次对话，不会直接复述给用户。长期记忆由服务端自动整理，无需在此填写。</p>
             </div>
-            <button class="secondary-button" type="button" :disabled="modelBusy" @click="openModelDialog()">
-              <el-icon>
-                <Plus />
-              </el-icon>添加模型
-            </button>
+            <span v-if="character" class="profile-version">
+              第 {{ character.version }} 版 · 更新于 {{ formatDay(character.updated_at) }}
+            </span>
           </div>
-          <p v-if="modelNotice" class="settings-error" role="status">
-            {{ modelNotice
-            }}<button type="button" :disabled="loading" @click="loadPage">重试</button>
-          </p>
-          <div class="model-list" :aria-busy="modelBusy">
-            <div v-for="model in modelOptions" :key="model.id"
-              :class="['model-row', { 'is-selected': selectedModel === model.id }]">
-              <button class="model-choice" type="button" :disabled="modelBusy"
-                :aria-pressed="selectedModel === model.id" @click="selectModel(model)">
-                <span class="model-icon"><el-icon>
-                    <Connection />
-                  </el-icon></span><span><strong>{{ model.configName }}</strong><small>{{
-                    model.isDefault
-                      ? '使用管理员提供的默认配置'
-                      : model.modelName + ' · ' + model.providerName
-                  }}</small></span><el-icon v-if="selectedModel === model.id" class="selected-check">
-                  <Check />
-                </el-icon>
-              </button>
-              <div v-if="!model.isDefault && !model.isPublic" class="model-actions">
-                <button type="button" class="icon-button" :disabled="modelBusy" :aria-label="'编辑' + model.configName"
-                  @click="openModelDialog(model)">
-                  <el-icon>
-                    <EditPen />
-                  </el-icon></button><button type="button" class="icon-button"
-                  :disabled="modelBusy || selectedModel === model.id"
-                  :title="selectedModel === model.id ? '切换模型后可删除' : '删除模型配置'" :aria-label="'删除' + model.configName"
-                  @click="removeModel(model)">
+          <form class="profile-form" @submit.prevent="saveProfile">
+            <label class="profile-field">
+              <span class="field-label">名字</span>
+              <input v-model="profileName" type="text" maxlength="100" placeholder="例如：林夏" aria-label="伙伴的名字" />
+            </label>
+            <fieldset v-for="section in PROFILE_SECTIONS" :key="section.field" class="profile-section">
+              <legend>
+                <strong>{{ section.label }}</strong>
+                <small>{{ section.hint }}</small>
+              </legend>
+              <div v-for="(entry, index) in profileForm[section.field]" :key="index" class="profile-entry">
+                <input v-model="entry.key" type="text" maxlength="40" placeholder="方面（可选，如：住所）"
+                  :aria-label="`${section.label}第 ${index + 1} 条的方面`" />
+                <textarea v-model="entry.value" rows="2" maxlength="600" placeholder="内容"
+                  :aria-label="`${section.label}第 ${index + 1} 条的内容`"></textarea>
+                <button type="button" class="icon-button" :aria-label="`删除${section.label}第 ${index + 1} 条`" title="删除这一条"
+                  @click="removeEntry(section.field, index)">
                   <el-icon>
                     <Delete />
                   </el-icon>
                 </button>
               </div>
+              <button type="button" class="secondary-button add-entry" @click="addEntry(section.field)">
+                <el-icon>
+                  <Plus />
+                </el-icon>添加一条{{ section.label }}
+              </button>
+            </fieldset>
+            <p v-if="profileError" class="settings-error" role="alert">{{ profileError }}</p>
+            <div class="profile-actions">
+              <button type="submit" class="primary-button" :disabled="profileBusy || maintenanceBusy || !profileName.trim()">
+                {{ profileBusy ? '保存中…' : character ? '保存角色设定' : '创建角色' }}
+              </button>
+              <button v-if="character" type="button" class="secondary-button" @click="cancelProfile">返回对话</button>
             </div>
-          </div>
-        </section>
-        <AgentPersonSettings v-if="chat.userId" :key="chat.userId" :user-id="chat.userId" />
-        <section class="settings-section settings-about">
-          <el-icon>
-            <Lock />
-          </el-icon>
-          <div>
-            <h3>相处中的变化，留在相处中</h3>
-            <p>这里可以管理模型连接。人物设定、记忆干预、历史清理和角色重置由管理员处理。</p>
+          </form>
+          <div v-if="character" class="profile-maintenance">
+            <button type="button" class="secondary-button" :disabled="maintenanceBusy || profileBusy || sending"
+              @click="clearMemories">清理长期记忆</button>
+            <button type="button" class="secondary-button maintenance-delete"
+              :disabled="maintenanceBusy || profileBusy || sending" @click="rebuildCharacter">重建角色</button>
           </div>
         </section>
       </main>
     </section>
-    <AgentCall v-model="callOpen" :user-id="chat.userId" :name="person?.name || '伙伴'" />
-    <AgentModelConfigDialog v-model="modelDialogOpen" :config="editingModelConfig" :saving="modelBusy"
-      @submit="saveModel" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onActivated, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   ArrowRight,
   ArrowUp,
-  ChatLineRound,
-  Check,
   Close,
-  Connection,
   Delete,
   EditPen,
+  FolderRemove,
   InfoFilled,
-  Lock,
-  Microphone,
-  Phone,
-  Picture,
   Plus,
+  RefreshLeft,
   Search,
   Setting
 } from '@element-plus/icons-vue'
-import AgentModelConfigDialog from '@/components/AgentModelConfigDialog.vue'
 import CompanionIcon from '@/components/CompanionIcon.vue'
-import AgentCharacterCreate from '@/components/AgentCharacterCreate.vue'
-import AgentMoments from '@/components/AgentMoments.vue'
-import AgentPersonSettings from '@/components/AgentPersonSettings.vue'
-import AgentMedia from '@/components/AgentMedia.vue'
-import AgentCall from '@/components/AgentCall.vue'
-import {
-  getCharacter,
-  saveServerCredential,
-  uploadAgentMedia,
-  sendPresence,
-  markAgentRead
-} from '@/api/AgentPerson'
 import { useAgentChatStore } from '@/stores/modules/AgentChatStore'
-import {
-  DEFAULT_MODEL,
-  type AgentModelConfig,
-  type ModelOption,
-  type SavedModelConfig,
-  type SavedAIMessage,
-  type SendAIMessageRequest
-} from '@/types'
-import type { AgentServiceStatus } from '@/types/agentChat'
-import {
-  addModelConfig,
-  deleteModelConfig,
-  getAgentStatus,
-  getModelConfigs,
-  loadMessage,
-  switchModelConfig,
-  updateModelConfig
-} from '@/api/AIMessage'
-import { streamAIMessage } from '@/api/AIMessageStream'
+import { describeAgentError } from '@/api/AgentChat'
+import type { AgentCharacter, AgentChatMessage, AgentConversation } from '@/types/agentChat'
 
 // 保留路由已有 KeepAlive 名称；页面只维护一个长期聊天入口。
 defineOptions({ name: 'AgentWorkspacePage' })
 
+type ViewMode = 'chat' | 'profile'
+type ProfileField = 'background' | 'personality' | 'values' | 'preferences' | 'expression'
+interface ProfileEntry {
+  key: string
+  value: string
+}
+type ProfileForm = Record<ProfileField, ProfileEntry[]>
+
+const PROFILE_SECTIONS: Array<{ field: ProfileField; label: string; hint: string }> = [
+  { field: 'background', label: '背景', hint: '成长经历、身份、所在城市' },
+  { field: 'personality', label: '性格', hint: '脾气、在意的事、与人相处的样子' },
+  { field: 'values', label: '价值观', hint: '看重什么、坚持什么' },
+  { field: 'preferences', label: '偏好', hint: '喜欢与讨厌的事物' },
+  { field: 'expression', label: '表达习惯', hint: '口头禅、句子长短、称呼方式' }
+]
+const MEMORY_MODE_LABEL: Record<string, string> = {
+  vector: '语义检索',
+  keyword: '关键词检索',
+  disabled: '记忆未启用',
+  unavailable: '检索不可用',
+  replayed: '重复请求回放'
+}
+const STARTERS = ['今天过得怎么样？', '有件小事想和你分享', '想听听你最近的生活']
+
 const chat = useAgentChatStore()
-const { draft, messages, selectedModel, isSending } = storeToRefs(chat)
-const activeTab = ref<'chat' | 'moments' | 'settings'>('chat')
-const navigation = [
-  { id: 'chat', label: '聊天', icon: ChatLineRound },
-  { id: 'moments', label: '朋友圈', icon: Picture }
-] as const
-const starters = ['今天过得怎么样？', '有件小事想和你分享', '想听听你最近的生活']
-const service = ref<AgentServiceStatus | null>(null)
-const loading = ref(false)
+const {
+  character,
+  conversations,
+  includeArchived,
+  activeConversationId,
+  activeConversation,
+  messages,
+  hasMore,
+  draft,
+  isSending: sending,
+  loadingMessages,
+  loadingMore,
+  loadingConversations
+} = storeToRefs(chat)
+
+const view = ref<ViewMode>('chat')
+const ready = ref(false)
+const initError = ref('')
 const notice = ref('')
-const modelNotice = ref('')
+const creating = ref(false)
 const searchOpen = ref(false)
 const searchQuery = ref('')
 const searchInput = ref<HTMLInputElement | null>(null)
 const composerInput = ref<HTMLTextAreaElement | null>(null)
 const thread = ref<HTMLElement | null>(null)
-const modelOptions = ref<ModelOption[]>([{ ...DEFAULT_MODEL }])
-const modelBusy = ref(false)
-const modelDialogOpen = ref(false)
-const editingModelId = ref<string | null>(null)
-const editingModelConfig = ref<AgentModelConfig | null>(null)
-const person = ref<any>(null)
-const attachments = ref<Array<{ id: string; kind: string }>>([])
-const fileInput = ref<HTMLInputElement | null>(null)
-const mediaBusy = ref(false)
-const recording = ref(false)
-const callOpen = ref(false)
-let recorder: MediaRecorder | null = null
-let microphoneStream: MediaStream | null = null
-let recordingTimer: ReturnType<typeof setTimeout> | undefined
-let syncTimer: ReturnType<typeof setInterval>
-const mediaParts = (parts: any) => (parts?.parts || []).filter((p: any) => p.assetId)
-let requestController: AbortController | null = null
-// 页面卸载后，避免继续更新状态。
-let disposed = false
 
-const selectedModelOption = computed(
-  () => modelOptions.value.find((model) => model.id === selectedModel.value) ?? DEFAULT_MODEL
+const profileName = ref('')
+const profileForm = ref<ProfileForm>(emptyProfileForm())
+const profileBusy = ref(false)
+const maintenanceBusy = ref(false)
+const profileError = ref('')
+
+let disposed = false
+let bootstrapping = false
+
+function emptyProfileForm(): ProfileForm {
+  return { background: [], personality: [], values: [], preferences: [], expression: [] }
+}
+
+function toEntries(record?: Record<string, string>): ProfileEntry[] {
+  const entries = Object.entries(record || {}).map(([key, value]) => ({
+    key,
+    value: String(value ?? '')
+  }))
+  return entries.length ? entries : [{ key: '', value: '' }]
+}
+
+function fromProfile(profile: AgentCharacter | null): void {
+  profileName.value = profile?.display_name || ''
+  profileForm.value = {
+    background: toEntries(profile?.background),
+    personality: toEntries(profile?.personality),
+    values: toEntries(profile?.values),
+    preferences: toEntries(profile?.preferences),
+    expression: toEntries(profile?.expression)
+  }
+}
+
+function toRecord(entries: ProfileEntry[]): Record<string, string> {
+  const record: Record<string, string> = {}
+  for (const entry of entries) {
+    const value = entry.value.trim()
+    if (!value) continue
+    const key = entry.key.trim()
+    // 同一方面填了多条时合并，不静默丢弃输入。
+    record[key] = record[key] ? `${record[key]}；${value}` : value
+  }
+  return record
+}
+
+const avatarLetter = computed(() => chat.displayName.trim().slice(0, 1) || 'AI')
+const characterSubtitle = computed(() =>
+  character.value ? `角色档案 · 第 ${character.value.version} 版` : '等待设定角色'
 )
-const filteredMessages = computed(() => {
-  const query = searchQuery.value.trim().toLocaleLowerCase()
+const headerTitle = computed(() => {
+  if (view.value === 'profile') return character.value?.display_name || '角色设定'
+  return activeConversation.value?.title || chat.displayName
+})
+const activeConversationArchived = computed(() => Boolean(activeConversation.value?.is_archived))
+const statusOk = computed(() => ready.value && !initError.value)
+const statusLabel = computed(() => {
+  if (!ready.value) return '正在连接'
+  if (initError.value) return '无法连接'
+  if (sending.value) return '正在回复'
+  return '服务已连接'
+})
+const visibleMessages = computed(() => {
+  const query = searchQuery.value.trim().toLowerCase()
   return searchOpen.value && query
-    ? messages.value.filter((message) => message.content.toLocaleLowerCase().includes(query))
+    ? messages.value.filter((message) => message.content.toLowerCase().includes(query))
     : messages.value
 })
-const connectionLabel = computed(() =>
-  loading.value
-    ? '正在连接'
-    : isSending.value
-      ? '正在接收消息'
-      : service.value?.available
-        ? '服务可用'
-        : '暂时无法聊天'
-)
 const canSend = computed(
   () =>
-    Boolean(draft.value.trim() || attachments.value.length) &&
-    !mediaBusy.value &&
-    !recording.value &&
-    person.value?.exists &&
-    !person.value?.requiresCreation &&
-    !loading.value &&
-    service.value?.available === true
+    Boolean(draft.value.trim()) &&
+    Boolean(activeConversationId.value) &&
+    ready.value &&
+    !sending.value &&
+    !maintenanceBusy.value &&
+    !loadingMessages.value &&
+    !activeConversationArchived.value
 )
-const errorText = (error: unknown, fallback: string) =>
-  error instanceof Error ? error.message : fallback
-const formatTime = (timestamp: number) =>
-  new Date(timestamp).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
-const formatDay = (timestamp: number) =>
-  new Date(timestamp).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
-const isNewDay = (index: number) =>
-  index === 0 ||
-  new Date(filteredMessages.value[index].createdAt).toDateString() !==
-  new Date(filteredMessages.value[index - 1].createdAt).toDateString()
-const scrollToBottom = async () => {
+
+function parseTime(value: string): number {
+  const parsed = Date.parse(value)
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+function formatTime(value: string): string {
+  const time = parseTime(value)
+  return time ? new Date(time).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''
+}
+
+function formatDay(value: string): string {
+  const time = parseTime(value)
+  return time
+    ? new Date(time).toLocaleDateString('zh-CN', { month: 'long', day: 'numeric' })
+    : ''
+}
+
+function isNewDay(index: number): boolean {
+  if (index === 0) return true
+  const current = visibleMessages.value[index]
+  const previous = visibleMessages.value[index - 1]
+  return (
+    new Date(parseTime(current.created_at)).toDateString() !==
+    new Date(parseTime(previous.created_at)).toDateString()
+  )
+}
+
+function memoryModeText(mode?: string): string {
+  return mode ? `（${MEMORY_MODE_LABEL[mode] || mode}）` : ''
+}
+
+async function scrollToBottom(): Promise<void> {
   await nextTick()
   if (thread.value) thread.value.scrollTop = thread.value.scrollHeight
 }
 
-// 获取用户 ID，若未登录则抛出错误提示。
-const currentUserId = async () => {
-  const value = await (window as any).userInfoApi.storeGetUserInfo('userId')
-  if (!value) throw new Error('请先登录后再聊天')
-  return String(value)
-}
-
-const credential = async (configId: string, apiKey?: string) => {
-  const scope = { userId: chat.userId, configId }
-  return apiKey === undefined
-    ? (window as any).userInfoApi.storeGetUserInfo('modelApiKey', scope)
-    : (window as any).userInfoApi.storeSetUserInfo('modelApiKey', { ...scope, apiKey })
-}
-const toModel = (model: SavedModelConfig): ModelOption => ({
-  id: String(model.id),
-  configName: model.configName,
-  providerName: model.providerName,
-  modelName: model.modelName,
-  description: model.configName,
-  baseUrl: model.baseUrl || undefined,
-  modelTemperature: model.modelTemperature,
-  isActive: model.isActive,
-  isPublic: model.isPublic
-})
-
-const loadPage = async () => {
-  if (loading.value || isSending.value || modelBusy.value) return
-  loading.value = true
-  notice.value = ''
-  modelNotice.value = ''
+async function currentUserId(): Promise<string> {
   try {
-    const userId = await currentUserId()
-    if (disposed) return
-    if (chat.userId !== userId) {
-      chat.bindUser(userId)
-      modelOptions.value = [{ ...DEFAULT_MODEL }]
-      service.value = null
-    }
-
-    const [statusResult, modelResult, historyResult, characterResult] = await Promise.allSettled([
-      getAgentStatus(userId),
-      getModelConfigs(userId),
-      loadMessage(userId),
-      getCharacter(userId)
-    ])
-
-    if (disposed || chat.userId !== userId) return
-    if (characterResult.status === 'fulfilled') person.value = characterResult.value
-    if (statusResult.status === 'fulfilled' && typeof statusResult.value.available === 'boolean')
-      service.value = statusResult.value
-    else {
-      service.value = null
-      notice.value = '暂时无法连接聊天服务，请稍后重试。'
-    }
-    if (modelResult.status === 'fulfilled') {
-      modelOptions.value = [{ ...DEFAULT_MODEL }, ...modelResult.value.map(toModel)]
-      chat.selectedModel =
-        modelOptions.value.find((model) => model.isActive && !model.isDefault)?.id ??
-        DEFAULT_MODEL.id
-    } else modelNotice.value = '模型配置暂时无法加载，请检查连接后重试。'
-    if (historyResult.status === 'fulfilled') {
-      // conversationId 是当前世界的兼容响应字段，不支持创建额外聊天窗口。
-      const history: SavedAIMessage[] = historyResult.value
-      const conversationId = history.at(-1)?.conversationId ?? chat.conversationId
-      chat.loadHistory(
-        history
-          .filter((message) => message.conversationId === conversationId)
-          .map((message) => ({
-            id: message.id,
-            role: message.role,
-            content: message.content,
-            parts: message.parts,
-            status: 'completed',
-            createdAt: Date.parse(message.createdAt) || Date.now()
-          })),
-        conversationId
-      )
-      void scrollToBottom()
-    } else notice.value = '聊天记录暂时无法加载，请检查连接后重试。'
-  } catch (error) {
-    service.value = null
-    notice.value = errorText(error, '连接失败，请稍后重试')
-  } finally {
-    loading.value = false
+    const value = await (window as any).userInfoApi.storeGetUserInfo('userId')
+    return value ? String(value) : ''
+  } catch {
+    return ''
   }
 }
 
-const chooseStarter = async (text: string) => {
+async function openInitialConversation(): Promise<void> {
+  await chat.loadConversations()
+  if (!chat.character) return
+  const target = chat.preferredConversationId()
+  if (target) {
+    await chat.openConversation(target)
+  } else {
+    await chat.createConversation()
+  }
+}
+
+async function bootstrap(): Promise<void> {
+  if (bootstrapping || maintenanceBusy.value) return
+  bootstrapping = true
+  try {
+    const userId = await currentUserId()
+    if (disposed) return
+    if (!userId) {
+      chat.bindUser('')
+      initError.value = '请先登录后再使用 AI 伙伴。'
+      ready.value = true
+      return
+    }
+    const changed = chat.bindUser(userId)
+    if (changed) {
+      notice.value = ''
+      searchOpen.value = false
+      searchQuery.value = ''
+      view.value = 'chat'
+    }
+    initError.value = ''
+    try {
+      await chat.loadCharacter()
+      if (disposed) return
+      if (changed || view.value !== 'profile') fromProfile(chat.character)
+      if (!chat.character) {
+        view.value = 'profile'
+        ready.value = true
+        return
+      }
+      await openInitialConversation()
+      if (disposed) return
+      ready.value = true
+      await scrollToBottom()
+    } catch (error) {
+      initError.value = describeAgentError(error).message
+      ready.value = true
+    }
+  } finally {
+    bootstrapping = false
+  }
+}
+
+async function newConversation(): Promise<void> {
+  if (creating.value || sending.value || maintenanceBusy.value || !chat.character) return
+  creating.value = true
+  notice.value = ''
+  try {
+    await chat.createConversation()
+    view.value = 'chat'
+    await scrollToBottom()
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+  } finally {
+    creating.value = false
+  }
+}
+
+async function openConversation(conversation: AgentConversation): Promise<void> {
+  if (maintenanceBusy.value) return
+  if (view.value === 'profile') view.value = 'chat'
+  if (conversation.conversation_id === chat.activeConversationId || sending.value) return
+  notice.value = ''
+  try {
+    await chat.openConversation(conversation.conversation_id)
+    await scrollToBottom()
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+  }
+}
+
+async function renameConversation(conversation: AgentConversation): Promise<void> {
+  if (maintenanceBusy.value) return
+  try {
+    const { value } = await ElMessageBox.prompt('会话标题', '重命名会话', {
+      confirmButtonText: '保存',
+      cancelButtonText: '取消',
+      inputValue: conversation.title,
+      inputPlaceholder: '给这段对话起个名字',
+      inputValidator: (input: string) => {
+        const text = (input || '').trim()
+        if (!text) return '标题不能为空'
+        if (text.length > 200) return '标题不能超过 200 个字'
+        return true
+      }
+    })
+    await chat.renameConversation(conversation.conversation_id, String(value).trim())
+    ElMessage.success('会话已重命名')
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    ElMessage.error(describeAgentError(error).message)
+  }
+}
+
+async function toggleArchive(conversation: AgentConversation): Promise<void> {
+  if (maintenanceBusy.value) return
+  const restoring = conversation.is_archived
+  if (!restoring) {
+    try {
+      await ElMessageBox.confirm(
+        `归档后“${conversation.title || '未命名对话'}”会从默认列表隐藏，可随时恢复。`,
+        '归档会话',
+        { confirmButtonText: '归档', cancelButtonText: '取消', type: 'warning' }
+      )
+    } catch {
+      return
+    }
+  }
+  try {
+    await chat.setConversationArchived(conversation.conversation_id, !restoring)
+    if (restoring) await chat.loadConversations()
+    if (!restoring && !chat.activeConversationId && chat.character) {
+      const next = chat.preferredConversationId()
+      if (next) await chat.openConversation(next)
+      else await chat.createConversation()
+      await scrollToBottom()
+    }
+    ElMessage.success(restoring ? '会话已恢复' : '会话已归档')
+  } catch (error) {
+    ElMessage.error(describeAgentError(error).message)
+  }
+}
+
+async function restoreActiveConversation(): Promise<void> {
+  const conversation = activeConversation.value
+  if (conversation) await toggleArchive(conversation)
+}
+
+async function confirmMaintenance(
+  title: string,
+  description: string,
+  action: () => Promise<void>
+): Promise<void> {
+  if (maintenanceBusy.value || sending.value || creating.value || profileBusy.value) return
+  maintenanceBusy.value = true
+  try {
+    await ElMessageBox.confirm(description, title, {
+      type: 'warning',
+      confirmButtonText: title,
+      confirmButtonClass: 'el-button--danger',
+      cancelButtonText: '取消'
+    })
+    await action()
+  } catch (error) {
+    if (error !== 'cancel' && error !== 'close') ElMessage.error(describeAgentError(error).message)
+  } finally {
+    maintenanceBusy.value = false
+  }
+}
+
+async function deleteConversation(conversation: AgentConversation): Promise<void> {
+  if (!conversation.is_archived) return
+  await confirmMaintenance(
+    '删除会话',
+    `将永久删除「${conversation.title || '未命名对话'}」及其中的消息。角色的长期记忆会保留。`,
+    async () => {
+      await chat.removeArchivedConversation(conversation.conversation_id)
+      ElMessage.success('会话已删除')
+      const next = chat.preferredConversationId()
+      if (!chat.activeConversationId && next) {
+        await chat.openConversation(next)
+        await scrollToBottom()
+      }
+    }
+  )
+}
+
+async function clearMemories(): Promise<void> {
+  await confirmMaintenance(
+    '清理长期记忆',
+    '将永久清理当前角色的长期记忆。聊天和角色设定会保留，近期聊天原话仍可用于当前会话。',
+    async () => {
+      await chat.clearMemories()
+      ElMessage.success('长期记忆已清理')
+    }
+  )
+}
+
+async function rebuildCharacter(): Promise<void> {
+  await confirmMaintenance(
+    '重建角色',
+    '将永久删除当前角色的设定、全部会话和长期记忆，然后返回首次创建页面。',
+    async () => {
+      await chat.rebuildCharacter()
+      fromProfile(null)
+      profileError.value = ''
+      notice.value = ''
+      closeSearch()
+      view.value = 'profile'
+      ElMessage.success('已清空角色，可以重新创建')
+    }
+  )
+}
+
+async function loadOlder(): Promise<void> {
+  if (loadingMore.value || !hasMore.value || !thread.value) return
+  const element = thread.value
+  const previousHeight = element.scrollHeight
+  const previousTop = element.scrollTop
+  try {
+    await chat.loadMessages(chat.activeConversationId, 'before')
+    await nextTick()
+    element.scrollTop = element.scrollHeight - previousHeight + previousTop
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+  }
+}
+
+async function submitMessage(): Promise<void> {
+  if (!canSend.value) return
+  const content = draft.value.trim()
+  draft.value = ''
+  notice.value = ''
+  try {
+    await chat.sendMessage(content)
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+    if (!draft.value) draft.value = content
+  }
+  await scrollToBottom()
+}
+
+async function retryMessage(message: AgentChatMessage): Promise<void> {
+  if (
+    sending.value ||
+    maintenanceBusy.value ||
+    loadingMessages.value ||
+    activeConversationArchived.value ||
+    message.role !== 'user' ||
+    message.status !== 'failed'
+  ) {
+    return
+  }
+  const draftAtRetry = draft.value
+  notice.value = ''
+  try {
+    await chat.sendMessage(message.content, message.message_id)
+    if (draftAtRetry === message.content && draft.value === draftAtRetry) draft.value = ''
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+  }
+  await scrollToBottom()
+}
+
+function onComposerKeydown(event: KeyboardEvent): void {
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
+  event.preventDefault()
+  void submitMessage()
+}
+
+async function chooseStarter(text: string): Promise<void> {
   draft.value = text
   await nextTick()
   composerInput.value?.focus()
 }
-const attach = async (file: File) => {
-  if (file.size > 20 * 1024 * 1024) {
-    notice.value = '媒体不能超过 20 MB'
-    return
-  }
-  mediaBusy.value = true
-  try {
-    const asset = await uploadAgentMedia(chat.userId, file)
-    if (disposed) return
-    attachments.value.push({ id: asset.id, kind: asset.kind })
-    if (asset.kind === 'audio' && !asset.analysis?.emotion)
-      notice.value = '语音已识别；尚未配置可用的声音情绪感知能力。'
-  } catch (error: any) {
-    notice.value = error?.response?.data?.detail?.message || '媒体暂时无法识别，请检查能力模型'
-  } finally {
-    mediaBusy.value = false
-  }
-}
-const selectImage = async (event: Event) => {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (file) await attach(file)
-}
-const toggleRecording = async () => {
-  if (recording.value) {
-    clearTimeout(recordingTimer)
-    recorder?.stop()
-    return
-  }
-  try {
-    microphoneStream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true }
-    })
-    const chunks: Blob[] = []
-    recorder = new MediaRecorder(microphoneStream)
-    const active = recorder
-    recorder.ondataavailable = (event) => {
-      if (event.data.size) chunks.push(event.data)
-    }
-    recorder.onstop = () => {
-      recording.value = false
-      microphoneStream?.getTracks().forEach((t) => t.stop())
-      if (!disposed) void attach(new File(chunks, 'voice.webm', { type: active.mimeType }))
-    }
-    recorder.start()
-    recording.value = true
-    recordingTimer = setTimeout(() => {
-      if (active.state === 'recording') active.stop()
-    }, 60000)
-  } catch {
-    notice.value = '无法使用麦克风，请检查系统权限'
-  }
-}
-const closeSearch = () => {
-  searchOpen.value = false
-  searchQuery.value = ''
-}
-const toggleSearch = async () => {
+
+async function toggleSearch(): Promise<void> {
   searchOpen.value = !searchOpen.value
   searchQuery.value = ''
   await nextTick()
   searchInput.value?.focus()
 }
-const onComposerKeydown = (event: KeyboardEvent) => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) return
-  event.preventDefault()
-  void sendMessage()
+
+function closeSearch(): void {
+  searchOpen.value = false
+  searchQuery.value = ''
 }
 
-const sendMessage = async () => {
-  if (!canSend.value) return
-  const userId = chat.userId
-  const content =
-    draft.value.trim() || (attachments.value.some((a) => a.kind === 'audio') ? '[语音]' : '[图片]')
-  const media = [...attachments.value]
-  attachments.value = []
-  const userMessageId = crypto.randomUUID()
-  const replyId = crypto.randomUUID()
-  const model = selectedModelOption.value
-  const controller = new AbortController()
-  requestController?.abort()
-  requestController = controller
-  chat.isSending = true
-  notice.value = ''
-  draft.value = ''
-  chat.messages.push({
-    id: userMessageId,
-    role: 'user',
-    content,
-    parts: { parts: media.map((a) => ({ type: a.kind, assetId: a.id })) },
-    status: 'sending',
-    createdAt: Date.now()
-  })
-  const isCurrent = () => !disposed && chat.userId === userId && requestController === controller
-  const markAccepted = () => {
-    const message = chat.messages.find((item) => item.id === userMessageId)
-    if (message) message.status = 'completed'
-  }
-  try {
-    const apiKey = model.isDefault ? undefined : await credential(model.id)
-    if (!isCurrent()) return
-    const payload: SendAIMessageRequest = {
-      id: userMessageId,
-      conversationId: chat.ensureConversation(),
-      userId,
-      role: 'user',
-      messageType: 1,
-      content,
-      assetIds: media.map((a) => a.id),
-      config: {
-        providerName: model.providerName,
-        modelName: model.modelName || undefined,
-        baseUrl: model.baseUrl,
-        apiKey: typeof apiKey === 'string' ? apiKey : undefined,
-        modelTemperature: model.modelTemperature ?? 1,
-        configId: model.isDefault ? undefined : model.id
-      }
-    }
-    const contentResult = await streamAIMessage(
-      payload,
-      {
-        onStarted: ({ conversationId }) => {
-          if (isCurrent()) {
-            chat.conversationId = conversationId
-            markAccepted()
-          }
-        },
-        onDelta: (delta) => {
-          if (isCurrent()) {
-            markAccepted()
-            chat.appendReply(replyId, delta)
-            void scrollToBottom()
-          }
-        },
-        onCompleted: ({ content: replyContent, messageId, parts }) => {
-          if (!isCurrent()) return
-          markAccepted()
-          const message =
-            chat.messages.find((item) => item.id === messageId) ||
-            chat.messages.find((item) => item.id === replyId && item.status === 'streaming')
-          if (message) {
-            message.id = messageId
-            message.content = replyContent
-            message.parts = parts
-            message.status = 'completed'
-          } else if (replyContent)
-            chat.messages.push({
-              id: messageId,
-              role: 'assistant',
-              content: replyContent,
-              parts,
-              status: 'completed',
-              createdAt: Date.now()
-            })
-          void scrollToBottom()
-        }
-      },
-      controller.signal
-    )
-    if (!isCurrent()) return
-    markAccepted()
-    const reply = chat.messages.find((item) => item.id === replyId)
-    if (reply) {
-      reply.content = contentResult
-      reply.status = 'completed'
-    }
-    void scrollToBottom()
-  } catch (error) {
-    if (!isCurrent()) return
-    const userMessage = chat.messages.find((item) => item.id === userMessageId)
-    if (userMessage?.status === 'sending') {
-      userMessage.status = 'failed'
-      if (!draft.value) draft.value = content
-    }
-    const reply = chat.messages.find((item) => item.id === replyId)
-    if (reply) reply.status = 'completed'
-    notice.value = errorText(error, '消息暂时无法发送，请稍后重试')
-    if (error instanceof Error && 'code' in error && error.code === 'PERSON_AGENT_NOT_READY')
-      service.value = { available: false }
-  } finally {
-    if (requestController === controller) {
-      requestController = null
-      chat.isSending = false
-    }
-  }
-  void scrollToBottom()
+function openProfile(): void {
+  fromProfile(chat.character)
+  profileError.value = ''
+  view.value = 'profile'
 }
 
-const openModelDialog = async (model?: ModelOption) => {
-  if (modelBusy.value) return
-  editingModelId.value = model?.id ?? null
-  editingModelConfig.value = null
-  if (model) {
-    try {
-      const apiKey = await credential(model.id)
-      editingModelConfig.value = {
-        configName: model.configName,
-        providerName: model.providerName,
-        modelName: model.modelName,
-        baseUrl: model.baseUrl ?? '',
-        apiKey: typeof apiKey === 'string' ? apiKey : '',
-        modelTemperature: model.modelTemperature ?? 1
-      }
-    } catch {
-      ElMessage.error('无法读取模型凭据，请稍后重试')
-      return
-    }
-  }
-  modelDialogOpen.value = true
+function cancelProfile(): void {
+  if (!chat.character) return
+  fromProfile(chat.character)
+  profileError.value = ''
+  view.value = 'chat'
 }
-const refreshServiceStatus = async () => {
-  try {
-    service.value = await getAgentStatus(chat.userId)
-  } catch {
-    service.value = null
-  }
+
+function addEntry(field: ProfileField): void {
+  profileForm.value[field].push({ key: '', value: '' })
 }
-const selectModel = async (model: ModelOption) => {
-  if (modelBusy.value || isSending.value || selectedModel.value === model.id) return
-  modelBusy.value = true
-  try {
-    await switchModelConfig({ userId: chat.userId, configId: model.isDefault ? null : model.id })
-    chat.selectedModel = model.id
-    await refreshServiceStatus()
-  } catch (error) {
-    ElMessage.error(errorText(error, '模型切换失败'))
-  } finally {
-    modelBusy.value = false
-  }
+
+function removeEntry(field: ProfileField, index: number): void {
+  const entries = profileForm.value[field]
+  entries.splice(index, 1)
+  if (!entries.length) entries.push({ key: '', value: '' })
 }
-const saveModel = async (config: AgentModelConfig) => {
-  if (modelBusy.value) return
-  modelBusy.value = true
-  try {
-    const data = {
-      userId: chat.userId,
-      configName: config.configName,
-      providerName: config.providerName,
-      modelName: config.modelName,
-      baseUrl: config.baseUrl || null,
-      modelTemperature: config.modelTemperature
-    }
-    const id = editingModelId.value
-    const configId = id ?? (await addModelConfig(data)).configId
-    if (id) await updateModelConfig({ ...data, configId })
-    await credential(String(configId), config.apiKey)
-    if (config.apiKey)
-      await saveServerCredential({ userId: chat.userId, configId, apiKey: config.apiKey })
-    const updated = { ...config, id: String(configId), description: config.configName }
-    const index = modelOptions.value.findIndex((model) => model.id === updated.id)
-    if (index < 0) modelOptions.value.push(updated)
-    else modelOptions.value[index] = updated
-    // 密钥不放入模型列表和 Pinia，发送时从已有运行期凭据入口读取。
-    modelOptions.value.forEach((model) => {
-      delete model.apiKey
-    })
-    await refreshServiceStatus()
-    modelDialogOpen.value = false
-    ElMessage.success('模型配置已保存')
-  } catch (error) {
-    ElMessage.error(errorText(error, '模型配置保存失败'))
-  } finally {
-    modelBusy.value = false
-  }
-}
-const removeModel = async (model: ModelOption) => {
-  if (modelBusy.value || isSending.value) return
-  try {
-    await ElMessageBox.confirm('确定删除模型配置“' + model.configName + '”吗？', '删除模型配置', {
-      confirmButtonText: '删除',
-      cancelButtonText: '取消',
-      type: 'warning'
-    })
-  } catch {
+
+async function saveProfile(): Promise<void> {
+  if (profileBusy.value || maintenanceBusy.value) return
+  const displayName = profileName.value.trim()
+  if (!displayName) {
+    profileError.value = '请填写伙伴的名字'
     return
   }
-  modelBusy.value = true
+  const existed = Boolean(chat.character)
+  profileBusy.value = true
+  profileError.value = ''
   try {
-    await deleteModelConfig(model.id, chat.userId)
-    await credential(model.id, '')
-    modelOptions.value = modelOptions.value.filter((item) => item.id !== model.id)
-    if (selectedModel.value === model.id) chat.selectedModel = DEFAULT_MODEL.id
+    const profile = await chat.saveProfile({
+      display_name: displayName,
+      background: toRecord(profileForm.value.background),
+      personality: toRecord(profileForm.value.personality),
+      values: toRecord(profileForm.value.values),
+      preferences: toRecord(profileForm.value.preferences),
+      expression: toRecord(profileForm.value.expression)
+    })
+    fromProfile(profile)
+    ElMessage.success(existed ? '角色设定已保存' : '角色已创建，可以开始对话了')
+    if (!existed) {
+      view.value = 'chat'
+      try {
+        await openInitialConversation()
+        await scrollToBottom()
+      } catch (error) {
+        initError.value = describeAgentError(error).message
+      }
+    }
   } catch (error) {
-    ElMessage.error(errorText(error, '模型配置删除失败'))
+    profileError.value = describeAgentError(error).message
   } finally {
-    modelBusy.value = false
+    profileBusy.value = false
   }
 }
 
-onMounted(() => {
-  void loadPage()
-
-  syncTimer = setInterval(async () => {
-    if (!chat.userId || disposed || loading.value) return
-    try {
-      await sendPresence(chat.userId, activeTab.value === 'chat', Boolean(draft.value.trim()))
-      const character = await getCharacter(chat.userId)
-      if (!disposed) person.value = character
-      if (!isSending.value && activeTab.value === 'chat') {
-        const history = await loadMessage(chat.userId)
-        const lastSeq = history.at(-1)?.seq
-        if (lastSeq) await markAgentRead(chat.userId, lastSeq)
-        if (
-          !disposed &&
-          !isSending.value &&
-          history.length &&
-          history.at(-1)?.id !== chat.messages.at(-1)?.id
-        ) {
-          chat.loadHistory(
-            history.map((m: any) => ({
-              id: m.id,
-              role: m.role,
-              content: m.content,
-              parts: m.parts,
-              status: 'completed',
-              createdAt: Date.parse(m.createdAt)
-            })),
-            history.at(-1)!.conversationId
-          )
-          void scrollToBottom()
-        }
+watch(includeArchived, async () => {
+  if (!chat.userId || maintenanceBusy.value) return
+  try {
+    await chat.loadConversations()
+    if (!chat.activeConversationId && chat.character) {
+      const next = chat.preferredConversationId()
+      if (next) {
+        await chat.openConversation(next)
+        await scrollToBottom()
       }
-    } catch {
-      /* 下一次同步继续尝试，保留已有内容。 */
     }
-  }, 6000)
+  } catch (error) {
+    notice.value = describeAgentError(error).message
+  }
 })
+
+onMounted(() => {
+  disposed = false
+  void bootstrap()
+})
+
 onActivated(() => {
-  void loadPage()
+  if (bootstrapping || !ready.value) return
+  void (async () => {
+    const userId = await currentUserId()
+    if (!disposed && userId !== chat.userId) await bootstrap()
+  })()
 })
+
 onBeforeUnmount(() => {
   disposed = true
-  clearInterval(syncTimer)
-  clearTimeout(recordingTimer)
-  microphoneStream?.getTracks().forEach((t) => t.stop())
-  if (recorder?.state === 'recording') recorder.stop()
-  requestController?.abort()
-  chat.isSending = false
 })
 </script>
 
@@ -875,10 +907,10 @@ textarea:focus-visible {
 
 .agent-sidebar {
   display: flex;
-  flex: 0 0 224px;
+  flex: 0 0 232px;
   min-width: 0;
   flex-direction: column;
-  padding: 28px 16px 20px;
+  padding: 26px 14px 16px;
   box-sizing: border-box;
   background: var(--color-surface-1);
   border-right: 1px solid var(--color-border-subtle);
@@ -922,8 +954,8 @@ textarea:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 32px 0 26px;
-  margin: 24px 0 14px;
+  padding: 24px 0 20px;
+  margin: 18px 0 12px;
   border-top: 1px solid var(--color-border-subtle);
   border-bottom: 1px solid var(--color-border-subtle);
 }
@@ -931,40 +963,160 @@ textarea:focus-visible {
 .companion-avatar {
   display: grid;
   place-items: center;
-  width: 68px;
-  height: 68px;
-  border-radius: 23px;
+  width: 60px;
+  height: 60px;
+  border-radius: 20px;
   background: var(--color-accent-soft);
   color: var(--color-text-accent);
-  font-size: 23px;
+  font-size: 21px;
   letter-spacing: -0.05em;
   font-weight: 600;
 }
 
 .companion-card strong {
-  margin-top: 16px;
+  margin-top: 14px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 15px;
 }
 
 .companion-card>span:last-child {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--color-text-secondary);
   font-size: 11px;
 }
 
-.companion-nav {
+.sidebar-section-header {
   display: flex;
-  flex-direction: column;
-  gap: 7px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 8px 4px 10px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  letter-spacing: 0.04em;
 }
 
-.companion-nav button,
+.conversation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 0 8px;
+}
+
+.conversation-empty {
+  margin: 12px 10px;
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.conversation-item {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 2px 4px 2px 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+}
+
+.conversation-item:hover {
+  background: var(--color-surface-2);
+}
+
+.conversation-item.is-active {
+  background: var(--color-accent-soft);
+  border-color: var(--color-border-subtle);
+}
+
+.conversation-item.is-archived .conversation-title {
+  color: var(--color-text-muted);
+}
+
+.conversation-main {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 6px 8px 10px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.conversation-title {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.is-active .conversation-title {
+  color: var(--color-text-accent);
+  font-weight: 600;
+}
+
+.conversation-main small {
+  display: block;
+  margin-top: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-text-secondary);
+  font-size: 10px;
+}
+
+.conversation-actions {
+  display: none;
+  flex: 0 0 auto;
+  gap: 0;
+}
+
+.conversation-item:hover .conversation-actions,
+.conversation-item:focus-within .conversation-actions,
+.conversation-item.is-active .conversation-actions {
+  display: flex;
+}
+
+.conversation-actions .icon-button {
+  width: 28px;
+  height: 28px;
+  font-size: 15px;
+}
+
+.archive-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 10px 0;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  user-select: none;
+  cursor: pointer;
+}
+
+.archive-toggle input {
+  accent-color: var(--color-accent);
+}
+
+.sidebar-footer {
+  flex-shrink: 0;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
 .sidebar-settings {
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 46px;
-  padding: 0 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -973,54 +1125,19 @@ textarea:focus-visible {
   text-align: left;
 }
 
-.companion-nav .el-icon,
 .sidebar-settings .el-icon {
   font-size: 19px;
 }
 
-.companion-nav button:hover,
 .sidebar-settings:hover {
   background: var(--color-surface-2);
   color: var(--color-text-primary);
 }
 
-.companion-nav .is-active {
+.sidebar-settings.is-active {
   color: var(--color-text-accent);
   background: var(--color-accent-soft);
   font-weight: 600;
-}
-
-.nav-marker {
-  width: 5px;
-  height: 5px;
-  margin-left: auto;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.sidebar-note {
-  margin-top: auto;
-  padding: 48px 14px 24px;
-}
-
-.note-line {
-  display: block;
-  width: 20px;
-  height: 2px;
-  margin-bottom: 12px;
-  background: var(--color-border-subtle);
-}
-
-.sidebar-note p {
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  line-height: 1.9;
-}
-
-.sidebar-settings {
-  border-top: 1px solid var(--color-border-subtle);
-  border-radius: 0;
 }
 
 .companion-main {
@@ -1033,7 +1150,7 @@ textarea:focus-visible {
 
 .companion-header {
   display: flex;
-  min-height: 96px;
+  min-height: 92px;
   flex: 0 0 auto;
   align-items: center;
   justify-content: space-between;
@@ -1043,6 +1160,10 @@ textarea:focus-visible {
   box-sizing: border-box;
   -webkit-app-region: drag;
   user-select: none;
+}
+
+.header-title {
+  min-width: 0;
 }
 
 .section-caption {
@@ -1055,6 +1176,9 @@ textarea:focus-visible {
 
 .companion-header h1 {
   margin: 5px 0 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 20px;
   font-weight: 600;
 }
@@ -1112,6 +1236,38 @@ textarea:focus-visible {
   overflow-y: auto;
   padding: 24px 36px;
   scrollbar-gutter: stable;
+}
+
+.thread-state {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  min-height: 100%;
+  padding: 28px 0 36px;
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.thread-state .state-icon {
+  color: var(--color-text-secondary);
+  font-size: 34px;
+}
+
+.thread-state h2 {
+  margin: 4px 0;
+  font-size: 22px;
+  font-weight: 550;
+  letter-spacing: -0.03em;
+}
+
+.thread-state p {
+  max-width: 420px;
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  line-height: 1.9;
 }
 
 .conversation-welcome {
@@ -1196,6 +1352,12 @@ textarea:focus-visible {
   margin: 0 auto;
 }
 
+.load-older {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 18px;
+}
+
 .day-divider {
   margin: 8px 0 28px;
   text-align: center;
@@ -1212,6 +1374,10 @@ textarea:focus-visible {
 
 .chat-message.is-user {
   flex-direction: row-reverse;
+}
+
+.chat-message.is-failed .message-bubble {
+  border-color: var(--color-danger);
 }
 
 .message-avatar {
@@ -1261,7 +1427,22 @@ textarea:focus-visible {
 }
 
 .send-failed {
-  color: var(--el-color-danger);
+  color: var(--color-danger);
+}
+
+.memory-meta {
+  color: var(--color-text-muted);
+}
+
+.text-button {
+  margin-left: 6px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-text-accent);
+  font-size: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
 
 .streaming-cursor {
@@ -1301,8 +1482,7 @@ textarea:focus-visible {
   flex: 1;
 }
 
-.service-notice button,
-.settings-error button {
+.service-notice button {
   flex-shrink: 0;
   border: 0;
   padding: 0;
@@ -1321,60 +1501,6 @@ textarea:focus-visible {
 
 .composer-shell:focus-within {
   border-color: var(--color-accent);
-}
-
-.composer-toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-}
-
-.composer-toolbar>div {
-  display: flex;
-  gap: 3px;
-}
-
-.attachment-strip {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 8px;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.attachment-strip button {
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
-  padding: 5px 9px;
-  color: inherit;
-  background: transparent;
-}
-
-.model-shortcut {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 65%;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-}
-
-.model-shortcut span {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-
-.model-shortcut:hover {
-  background: var(--color-surface-2);
 }
 
 .composer-shell textarea {
@@ -1466,71 +1592,11 @@ textarea:focus-visible {
   font-size: 13px;
 }
 
-.moments-content,
 .settings-content {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   padding: 36px;
-}
-
-.moments-cover {
-  position: relative;
-  max-width: 820px;
-  margin: 0 auto;
-  padding: 32px;
-  overflow: hidden;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 20px;
-  background: var(--color-accent-soft);
-}
-
-.moments-cover h2 {
-  position: relative;
-  margin: 16px 0;
-  font-size: 26px;
-  font-weight: 500;
-  line-height: 1.5;
-  letter-spacing: -0.03em;
-}
-
-.moments-cover p {
-  position: relative;
-  margin: 0;
-  color: var(--color-text-secondary);
-  font-size: 12px;
-}
-
-.moments-cover>.el-icon {
-  position: absolute;
-  right: 40px;
-  top: 46px;
-  font-size: 130px;
-  opacity: 0.07;
-  transform: rotate(-12deg);
-}
-
-.section-empty {
-  max-width: 820px;
-  margin: 68px auto 0;
-  text-align: center;
-}
-
-.section-empty>.el-icon {
-  font-size: 30px;
-  color: var(--color-text-secondary);
-}
-
-.section-empty h3 {
-  margin: 20px 0 10px;
-  font-size: 15px;
-  font-weight: 500;
-}
-
-.section-empty p {
-  color: var(--color-text-secondary);
-  font-size: 12px;
-  line-height: 1.8;
 }
 
 .settings-section {
@@ -1541,7 +1607,7 @@ textarea:focus-visible {
 .settings-heading {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
   gap: 20px;
   margin: 8px 0 24px;
 }
@@ -1553,10 +1619,138 @@ textarea:focus-visible {
 }
 
 .settings-heading p {
+  max-width: 560px;
   margin: 0;
   color: var(--color-text-secondary);
   font-size: 12px;
   line-height: 1.8;
+}
+
+.profile-version {
+  flex-shrink: 0;
+  margin-top: 6px;
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.profile-form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.profile-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.field-label {
+  color: var(--color-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.profile-form input,
+.profile-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-input-surface);
+  color: var(--color-text-primary);
+  font-size: 13px;
+  line-height: 1.7;
+  outline: none;
+}
+
+.profile-form input:focus,
+.profile-form textarea:focus {
+  border-color: var(--color-border-primary);
+}
+
+.profile-form textarea {
+  resize: vertical;
+  min-height: 58px;
+}
+
+.profile-section {
+  margin: 0;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-1);
+}
+
+.profile-section legend {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 0 6px;
+}
+
+.profile-section legend strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.profile-section legend small {
+  color: var(--color-text-secondary);
+  font-size: 11px;
+}
+
+.profile-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 170px) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+}
+
+.profile-entry+.profile-entry {
+  margin-top: 8px;
+}
+
+.add-entry {
+  margin-top: 10px;
+}
+
+.profile-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.profile-maintenance {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding-top: 16px;
+  margin-top: 20px;
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.maintenance-delete {
+  color: var(--color-danger);
+}
+
+.primary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-size: 13px;
+}
+
+.primary-button:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 
 .secondary-button {
@@ -1573,116 +1767,15 @@ textarea:focus-visible {
   font-size: 12px;
 }
 
-.model-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.model-row {
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: 12px;
-  background: var(--color-surface-1);
-}
-
-.model-row.is-selected {
-  border-color: var(--color-accent);
-}
-
-.model-choice {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 14px;
-  padding: 18px;
-  border: 0;
-  border-radius: 12px;
-  background: transparent;
-  text-align: left;
-}
-
-.model-choice>span:nth-child(2) {
-  min-width: 0;
-  flex: 1;
-  overflow-wrap: anywhere;
-}
-
-.model-choice strong {
-  display: block;
-  font-size: 13px;
-  font-weight: 550;
-}
-
-.model-choice small {
-  display: block;
-  margin-top: 6px;
-  color: var(--color-text-secondary);
-  font-size: 11px;
-  line-height: 1.7;
-}
-
-.model-icon {
-  display: grid;
-  place-items: center;
-  flex: 0 0 38px;
-  height: 38px;
-  border-radius: var(--radius-md);
-  background: var(--color-surface-2);
-  color: var(--color-text-secondary);
-  font-size: 20px;
-}
-
-.selected-check {
-  flex-shrink: 0;
-  color: var(--color-accent);
-  font-size: 20px;
-}
-
-.model-actions {
-  display: flex;
-  flex-shrink: 0;
-  padding-right: 10px;
+.secondary-button:hover:not(:disabled) {
+  border-color: var(--color-border-primary);
+  color: var(--color-text-accent);
 }
 
 .settings-error {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  color: var(--el-color-danger);
-  font-size: 12px;
-}
-
-.settings-about {
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  padding: 24px 0;
-  border-top: 1px solid var(--color-border-subtle);
-}
-
-.settings-about>.el-icon {
-  flex-shrink: 0;
-  margin-top: 4px;
-  color: var(--color-text-secondary);
-  font-size: 20px;
-}
-
-.settings-about h3 {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 550;
-}
-
-.settings-about p {
-  max-width: 560px;
   margin: 0;
-  color: var(--color-text-secondary);
+  color: var(--color-danger);
   font-size: 12px;
-  line-height: 1.9;
 }
 
 .sr-only {
@@ -1703,8 +1796,8 @@ textarea:focus-visible {
 
 @media (max-width: 1000px) {
   .agent-sidebar {
-    flex-basis: 192px;
-    padding-inline: 12px;
+    flex-basis: 200px;
+    padding-inline: 10px;
   }
 
   .header-actions {
@@ -1723,6 +1816,10 @@ textarea:focus-visible {
     padding-inline: 24px;
   }
 
+  .chat-search {
+    padding-inline: 24px;
+  }
+
   .composer-area {
     padding-inline: 24px;
   }
@@ -1731,7 +1828,6 @@ textarea:focus-visible {
     max-width: 380px;
   }
 
-  .moments-content,
   .settings-content {
     padding: 24px;
   }
@@ -1739,38 +1835,39 @@ textarea:focus-visible {
 
 @media (max-width: 700px) {
   .agent-sidebar {
-    flex-basis: 64px;
-    padding: 24px 8px 12px;
-  }
-
-  .sidebar-brand {
-    padding: 0 6px;
+    flex-basis: 156px;
+    padding: 18px 8px 12px;
   }
 
   .sidebar-brand>div,
-  .companion-card,
-  .sidebar-note,
-  .sidebar-settings {
+  .companion-card>span:last-child,
+  .sidebar-brand small {
     display: none;
   }
 
-  .companion-nav {
-    margin-top: 30px;
+  .companion-card {
+    padding: 14px 0;
+    margin: 12px 0 8px;
   }
 
-  .companion-nav button {
-    justify-content: center;
-    padding: 0;
-    min-height: 44px;
+  .companion-avatar {
+    width: 44px;
+    height: 44px;
+    font-size: 17px;
   }
 
-  .companion-nav span,
-  .companion-nav .nav-marker {
-    display: none;
+  .companion-card strong {
+    max-width: 100%;
+    font-size: 13px;
+  }
+
+  .conversation-actions .icon-button {
+    width: 24px;
+    height: 24px;
   }
 
   .companion-header {
-    padding: 18px 16px;
+    padding: 16px;
   }
 
   .companion-header h1 {
@@ -1786,6 +1883,10 @@ textarea:focus-visible {
     padding: 18px 14px;
   }
 
+  .chat-search {
+    padding-inline: 14px;
+  }
+
   .composer-area {
     padding: 0 14px 14px;
   }
@@ -1799,26 +1900,20 @@ textarea:focus-visible {
   }
 
   .settings-heading {
-    align-items: flex-start;
     flex-direction: column;
+    gap: 6px;
   }
 
-  .model-choice {
-    padding: 12px;
-    gap: 9px;
+  .profile-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .model-actions {
-    flex-direction: column;
-    padding: 0 6px 0 0;
+  .profile-entry input {
+    grid-column: 1 / -1;
   }
 
-  .moments-cover {
-    padding: 24px;
-  }
-
-  .moments-cover h2 {
-    font-size: 22px;
+  .profile-entry textarea {
+    grid-column: 1 / 2;
   }
 
   .composer-footer>span {
