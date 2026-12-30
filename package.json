@@ -11,7 +11,7 @@
     "lint": "eslint --cache .",
     "start": "node build/run-electron.cjs preview",
     "dev": "node build/run-electron.cjs dev",
-    "build": "npm run check && electron-vite build",
+    "build": "npm run lint && npm run typecheck && electron-vite build",
     "postinstall": "electron-builder install-app-deps",
     "build:unpack": "npm run build && electron-builder --dir",
     "build:win": "npm run build && electron-builder --win",

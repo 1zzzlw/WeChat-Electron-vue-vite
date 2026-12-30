@@ -122,7 +122,7 @@ class WebSocketManager {
             previous.close()
         }
         clearTimeout(this.connectTimer)
-        const socket = new WebSocket(`ws://127.0.0.1:80/ws?token=${token}`)
+        const socket = new WebSocket(`ws://192.168.150.1:80/ws?token=${token}`)
         this.ws.websocket = socket
         this.isConnect = true
 
@@ -261,9 +261,9 @@ class WebSocketManager {
             }
             // 广播 WS 消息到所有窗口（包括独立窗口），各窗口的 wsHandlers 按 conversationId 自行过滤
             BrowserWindow.getAllWindows().forEach(win => {
-              if (win && !win.isDestroyed()) {
-                win.webContents.send('ws:receive', messageType, data)
-              }
+                if (win && !win.isDestroyed()) {
+                    win.webContents.send('ws:receive', messageType, data)
+                }
             })
         } catch (e) {
             console.warn('消息解析失败', e)
