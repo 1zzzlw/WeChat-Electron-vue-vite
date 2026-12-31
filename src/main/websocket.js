@@ -11,6 +11,8 @@ import { accountSession, refreshSession } from './auth/session.js'
 import { logout } from './Util/logout.js'
 
 const SESSION_REPLACED_CLOSE_CODE = 4001
+const RECONNECT_WINDOW_MS = 30_000
+const RECONNECT_DELAYS_MS = [2000, 4000, 8000, 15000]
 
 // ===== 托盘闪动相关 =====
 let flashInterval = null
@@ -81,6 +83,7 @@ class WebSocketManager {
         this.heartTimer = null
         // 重连计时器
         this.reconnectTimer = null
+        this.reconnectWindow = null
         this.connectTimer = null
         this.lastMessageAt = 0
         this.presenceReady = false
@@ -146,10 +149,16 @@ class WebSocketManager {
 
     // 开启连接通道
     onOpen() {
+        const reconnectWindow = this.reconnectWindow
+        if (reconnectWindow && Date.now() >= reconnectWindow.deadline) {
+            this.exitAfterReconnectTimeout(reconnectWindow)
+            return
+        }
         console.log('WebSocket 连接成功')
 
         // 清除重连计时器
         this.clearReconnectTimer()
+        this.clearReconnectWindow()
         clearTimeout(this.connectTimer)
 
         // 初始化
@@ -299,12 +308,13 @@ class WebSocketManager {
         // 停止心跳
         this.stopHeartbeat()
         // 开启重连计时器
-        this.tryRecoonectTimer()
+        this.scheduleReconnect()
     }
 
     // 主动退出不进入重连分支，下一次登录仍可重新 connect。
     disconnect() {
         this.clearReconnectTimer()
+        this.clearReconnectWindow()
         clearTimeout(this.connectTimer)
         this.stopHeartbeat()
         this.lockReconnect = false
@@ -369,21 +379,38 @@ class WebSocketManager {
     }
 
 
-    // 开启重连计时器，尝试重连
-    tryRecoonectTimer() {
+    // 重试、刷新凭据和握手共用这次断线的 30 秒恢复窗口。
+    scheduleReconnect() {
         if (this.lockReconnect) return
-        const token = store.get('accessToken')
-        // 没有 token 时，不尝试重连
-        if (!token) return
+        const snapshot = accountSession.snapshot()
+        if (!snapshot.accessToken || !snapshot.userId) return
 
+        if (!this.reconnectWindow || !accountSession.isCurrent(this.reconnectWindow.session)) {
+            this.clearReconnectWindow()
+            const reconnectWindow = { session: snapshot, deadline: Date.now() + RECONNECT_WINDOW_MS }
+            reconnectWindow.timer = setTimeout(() => {
+                this.exitAfterReconnectTimeout(reconnectWindow)
+            }, RECONNECT_WINDOW_MS)
+            this.reconnectWindow = reconnectWindow
+        }
+
+        const reconnectWindow = this.reconnectWindow
+        const remaining = reconnectWindow.deadline - Date.now()
+        if (remaining <= 0) {
+            this.exitAfterReconnectTimeout(reconnectWindow)
+            return
+        }
+        const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectCount, RECONNECT_DELAYS_MS.length - 1)]
+        if (delay >= remaining) return
         this.lockReconnect = true
         this.isConnect = false
 
         this.clearReconnectTimer()
-
-        const delay = [2000, 4000, 8000, 15000, 30000][Math.min(this.reconnectCount, 4)]
-        const snapshot = accountSession.snapshot()
         const timer = setTimeout(async () => {
+            if (Date.now() >= reconnectWindow.deadline) {
+                this.exitAfterReconnectTimeout(reconnectWindow)
+                return
+            }
             console.log('尝试重连...')
             this.reconnectCount++
             let refreshed
@@ -395,6 +422,10 @@ class WebSocketManager {
             if (this.reconnectTimer !== timer) return
             this.lockReconnect = false
             if (!accountSession.isCurrent(snapshot)) return
+            if (Date.now() >= reconnectWindow.deadline) {
+                this.exitAfterReconnectTimeout(reconnectWindow)
+                return
+            }
             if (refreshed === false) {
                 await logout({ revoke: false }).catch(error => console.warn('清理失效会话失败', error))
                 return
@@ -402,6 +433,19 @@ class WebSocketManager {
             this.connect()
         }, delay)
         this.reconnectTimer = timer
+    }
+
+    exitAfterReconnectTimeout(reconnectWindow) {
+        if (this.reconnectWindow !== reconnectWindow || !accountSession.isCurrent(reconnectWindow.session)) return
+        this.disconnect()
+        // 网络仍可能不可用，本地退出后由下一次 HTTP 登录触发历史消息同步。
+        logout({ revoke: false, reason: '连接已断开 30 秒，请重新登录以同步离线消息。' })
+            .catch(error => console.warn('重连超时后退出登录失败', error))
+    }
+
+    clearReconnectWindow() {
+        clearTimeout(this.reconnectWindow?.timer)
+        this.reconnectWindow = null
     }
 
     // 清除重连计时器

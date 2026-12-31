@@ -131,9 +131,7 @@ const dbApi = {
     return ipcRenderer.invoke('load:message', conversationId, messagePageInfo)
   },
   // 登录时更新离线消息，会话状态，好友状态
-  updateDBData: () => {
-    ipcRenderer.send('update:db')
-  },
+  updateDBData: () => ipcRenderer.invoke('update:db'),
   // 保存用户发送成功消息
   saveSentMessage: (message) => {
     ipcRenderer.send('save:message', message)

@@ -1,12 +1,17 @@
 import { ipcMain } from "electron";
 import { multipleInsert } from "../DB/mainDB";
 import { initConversationList, initFriendList, initMessageList } from "../API/initData";
+import { accountSession } from "../auth/session.js";
 
 // 更新在离线错过的消息到本地数据库
-ipcMain.on('update:db', async (e) => {
+ipcMain.handle('update:db', async () => {
+    // 重新登录要等本次补拉写完再进入主窗口。账号切换后忽略上一个会话的响应。
+    const session = accountSession.snapshot()
+    if (!session.userId) return
     try {
         // 全量更新会话列表
         const conversationResponse = await initConversationList(false)
+        if (!accountSession.isCurrent(session)) return
 
         const conversation = conversationResponse.data
 
@@ -24,6 +29,7 @@ ipcMain.on('update:db', async (e) => {
 
         // 全量更新好友表
         const friendRelationResponse = await initFriendList(false)
+        if (!accountSession.isCurrent(session)) return
 
         const friend_relation = friendRelationResponse.data
 
@@ -40,6 +46,7 @@ ipcMain.on('update:db', async (e) => {
         if (conversationIds.length > 0) {
             // 发送 HTTP 请求获取消息列表
             const messageResponse = await initMessageList(conversationIds, false)
+            if (!accountSession.isCurrent(session)) return
 
             message = messageResponse.data === null ? [] : messageResponse.data
 
